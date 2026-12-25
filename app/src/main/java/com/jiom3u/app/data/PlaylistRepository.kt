@@ -37,6 +37,9 @@ class PlaylistRepository(
     private val _nextPlaying = MutableStateFlow<Map<String, EpgProgram>>(emptyMap())
     val nextPlaying: StateFlow<Map<String, EpgProgram>> = _nextPlaying.asStateFlow()
 
+    private val _upcomingEpg = MutableStateFlow<Map<String, List<EpgProgram>>>(emptyMap())
+    val upcomingEpg: StateFlow<Map<String, List<EpgProgram>>> = _upcomingEpg.asStateFlow()
+
     private val epgPrefetchTimestamps = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val epgPrefetchInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -46,6 +49,7 @@ class PlaylistRepository(
         _channels.value = db.getAllChannelsWithEdits()
         _nowPlaying.value = db.getNowPlayingMap()
         _nextPlaying.value = db.getNextProgramMap()
+        _upcomingEpg.value = db.getUpcomingProgramsMap()
     }
 
     private fun ensureDefaultJioPlaylist() {
@@ -277,6 +281,7 @@ class PlaylistRepository(
             }
             _nowPlaying.value = db.getNowPlayingMap()
             _nextPlaying.value = db.getNextProgramMap()
+            _upcomingEpg.value = db.getUpcomingProgramsMap()
             count
         }
     }
@@ -295,30 +300,35 @@ class PlaylistRepository(
                     db.replaceEpgForKeyRange("jio:$jioChannelId", list)
                     _nowPlaying.value = db.getNowPlayingMap()
                     _nextPlaying.value = db.getNextProgramMap()
+                    _upcomingEpg.value = db.getUpcomingProgramsMap()
                 }
             }
             res
         }
 
-    suspend fun prefetchJioChannelEpg(jioChannelId: String) = withContext(Dispatchers.IO) {
+    suspend fun prefetchJioChannelEpg(jioChannelId: String, includeTomorrow: Boolean = false) = withContext(Dispatchers.IO) {
         if (jioChannelId.isBlank()) return@withContext
         val now = System.currentTimeMillis()
-        val last = epgPrefetchTimestamps[jioChannelId] ?: 0L
-        if (now - last < 10 * 60_000L) return@withContext
-        if (!epgPrefetchInFlight.add(jioChannelId)) return@withContext
+        val key = if (includeTomorrow) "$jioChannelId:ext" else jioChannelId
+        val last = epgPrefetchTimestamps[key] ?: 0L
+        if (now - last < 15 * 60_000L) return@withContext
+        if (!epgPrefetchInFlight.add(key)) return@withContext
         try {
-            epgPrefetchTimestamps[jioChannelId] = now
+            epgPrefetchTimestamps[key] = now
             val baseUrl = settingsStore.effectiveJioBaseUrl()
-            val res = jioApi.fetchChannelEpg(baseUrl, jioChannelId, 0)
-            res.onSuccess { list ->
-                if (list.isNotEmpty()) {
-                    db.replaceEpgForKeyRange("jio:$jioChannelId", list)
-                    _nowPlaying.value = db.getNowPlayingMap()
-                    _nextPlaying.value = db.getNextProgramMap()
-                }
+            val merged = mutableListOf<EpgProgram>()
+            jioApi.fetchChannelEpg(baseUrl, jioChannelId, 0).onSuccess { merged.addAll(it) }
+            if (includeTomorrow) {
+                jioApi.fetchChannelEpg(baseUrl, jioChannelId, 1).onSuccess { merged.addAll(it) }
+            }
+            if (merged.isNotEmpty()) {
+                db.replaceEpgForKeyRange("jio:$jioChannelId", merged)
+                _nowPlaying.value = db.getNowPlayingMap()
+                _nextPlaying.value = db.getNextProgramMap()
+                _upcomingEpg.value = db.getUpcomingProgramsMap()
             }
         } finally {
-            epgPrefetchInFlight.remove(jioChannelId)
+            epgPrefetchInFlight.remove(key)
         }
     }
 
@@ -342,6 +352,18 @@ class PlaylistRepository(
             map[channel.tvgId]?.let { return it }
         }
         return map[channel.name]
+    }
+
+    fun getUpcomingProgramsFor(
+        channel: Channel,
+        map: Map<String, List<EpgProgram>> = _upcomingEpg.value,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<EpgProgram> {
+        val raw = when {
+            channel.isJioChannel -> map["jio:${channel.jioChannelId}"] ?: map[channel.jioChannelId]
+            else -> null
+        } ?: (if (channel.tvgId.isNotBlank()) map[channel.tvgId] else null) ?: map[channel.name] ?: emptyList()
+        return raw.filter { it.endMs > nowMs }
     }
 
     fun getCachedScheduleFor(channel: Channel, fromMs: Long, toMs: Long): List<EpgProgram> {
@@ -412,6 +434,7 @@ class PlaylistRepository(
     suspend fun refreshNowPlaying() = withContext(Dispatchers.IO) {
         _nowPlaying.value = db.getNowPlayingMap()
         _nextPlaying.value = db.getNextProgramMap()
+        _upcomingEpg.value = db.getUpcomingProgramsMap()
     }
 
     private fun refreshFlows() {
@@ -419,6 +442,7 @@ class PlaylistRepository(
         _channels.value = db.getAllChannelsWithEdits()
         _nowPlaying.value = db.getNowPlayingMap()
         _nextPlaying.value = db.getNextProgramMap()
+        _upcomingEpg.value = db.getUpcomingProgramsMap()
     }
 
     private fun downloadText(url: String): String {

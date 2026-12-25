@@ -44,6 +44,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val allChannels: StateFlow<List<Channel>> = repository.channels
     val nowPlaying: StateFlow<Map<String, EpgProgram>> = repository.nowPlaying
     val nextPlaying: StateFlow<Map<String, EpgProgram>> = repository.nextPlaying
+    val upcomingEpg: StateFlow<Map<String, List<EpgProgram>>> = repository.upcomingEpg
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -184,7 +185,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!channel.isJioChannel) return
         if (repository.getCurrentProgramFor(channel, nowPlaying.value) != null) return
         viewModelScope.launch {
-            repository.prefetchJioChannelEpg(channel.jioChannelId)
+            repository.prefetchJioChannelEpg(channel.jioChannelId, includeTomorrow = false)
+        }
+    }
+
+    fun prefetchExtendedEpgFor(channel: Channel) {
+        if (!channel.isJioChannel) return
+        val existing = repository.getUpcomingProgramsFor(channel, upcomingEpg.value)
+        if (existing.size >= 8) return
+        viewModelScope.launch {
+            repository.prefetchJioChannelEpg(channel.jioChannelId, includeTomorrow = true)
         }
     }
 

@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
                 val searchQuery by viewModel.searchQuery.collectAsState()
                 val nowPlaying by viewModel.nowPlaying.collectAsState()
                 val nextPlaying by viewModel.nextPlaying.collectAsState()
+                val upcomingEpg by viewModel.upcomingEpg.collectAsState()
                 val activePlayback by viewModel.activePlayback.collectAsState()
                 val isPlayerFullscreen by viewModel.isPlayerFullscreen.collectAsState()
                 val previousChannel by viewModel.previousChannel.collectAsState()
@@ -271,14 +272,10 @@ class MainActivity : ComponentActivity() {
 
                                 1 -> EpgScreen(
                                     channels = filteredChannels,
-                                    nowPlayingLookup = { ch -> viewModel.repository.getCurrentProgramFor(ch, nowPlaying) },
+                                    upcomingLookup = { ch, now -> viewModel.repository.getUpcomingProgramsFor(ch, upcomingEpg, now) },
+                                    onPrefetchExtendedEpg = { ch -> viewModel.prefetchExtendedEpgFor(ch) },
                                     onSyncJioEpg = { viewModel.syncJioEpg() },
-                                    onLoadSchedule = { ch, offset -> viewModel.loadScheduleFor(ch, offset) },
-                                    onPlayLive = { openChannelWithGuard(it, switchToHome = true) },
-                                    onPlayCatchup = { ch, prog ->
-                                        selectedTab = 0
-                                        viewModel.playCatchup(ch, prog)
-                                    }
+                                    onPlayLive = { openChannelWithGuard(it, switchToHome = true) }
                                 )
 
                                 2 -> PlaylistsScreen(

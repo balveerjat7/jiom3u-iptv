@@ -62,7 +62,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -877,9 +876,6 @@ fun PlayerScreen(
                                     Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(3.dp))
                                     Text(aspectRatio.label, color = Color.White, fontSize = 10.5.sp)
-                                }
-                                IconButton(onClick = onMinimize, modifier = Modifier.size(34.dp)) {
-                                    Icon(Icons.Default.ScreenRotation, contentDescription = "Portrait Home Player", tint = Color.White, modifier = Modifier.size(19.dp))
                                 }
                                 IconButton(onClick = onEnterPip, modifier = Modifier.size(34.dp)) {
                                     Icon(Icons.Default.PictureInPictureAlt, contentDescription = "PiP", tint = Color.White, modifier = Modifier.size(19.dp))

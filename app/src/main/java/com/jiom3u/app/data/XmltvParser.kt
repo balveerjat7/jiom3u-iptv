@@ -15,9 +15,9 @@ object XmltvParser {
     fun parseStream(
         inputStream: InputStream,
         isGzipHint: Boolean = false,
-        windowStartMs: Long = System.currentTimeMillis() - 2L * 3600_000L,
-        windowEndMs: Long = System.currentTimeMillis() + 24L * 3600_000L,
-        maxPrograms: Int = 100_000,
+        windowStartMs: Long = System.currentTimeMillis() - 30L * 60_000L,
+        windowEndMs: Long = System.currentTimeMillis() + 48L * 3600_000L,
+        maxPrograms: Int = 150_000,
         onBatch: (List<EpgProgram>) -> Unit
     ) {
         val buffered = BufferedInputStream(inputStream, 16 * 1024)
