@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
                 val previousChannel by viewModel.previousChannel.collectAsState()
                 val protectionUnlocked by viewModel.protectionUnlocked.collectAsState()
                 val isLocked by viewModel.isLocked.collectAsState()
+                val isBusy by viewModel.isBusy.collectAsState()
                 val inPip by isInPipModeState
 
                 val snackbarHostState = remember { SnackbarHostState() }
@@ -272,9 +273,11 @@ class MainActivity : ComponentActivity() {
 
                                 1 -> EpgScreen(
                                     channels = filteredChannels,
-                                    upcomingLookup = { ch, now -> viewModel.repository.getUpcomingProgramsFor(ch, upcomingEpg, now) },
+                                    upcomingEpg = upcomingEpg,
+                                    isRefreshing = isBusy,
+                                    upcomingLookup = { ch, map, now -> viewModel.repository.getUpcomingProgramsFor(ch, map, now) },
                                     onPrefetchExtendedEpg = { ch -> viewModel.prefetchExtendedEpgFor(ch) },
-                                    onSyncJioEpg = { viewModel.syncJioEpg() },
+                                    onRefreshGuide = { list -> viewModel.refreshGuideFor(list) },
                                     onPlayLive = { openChannelWithGuard(it, switchToHome = true) }
                                 )
 

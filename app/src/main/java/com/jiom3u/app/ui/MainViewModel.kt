@@ -189,12 +189,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun prefetchExtendedEpgFor(channel: Channel) {
+    fun prefetchExtendedEpgFor(channel: Channel, force: Boolean = false) {
         if (!channel.isJioChannel) return
-        val existing = repository.getUpcomingProgramsFor(channel, upcomingEpg.value)
-        if (existing.size >= 8) return
+        val now = System.currentTimeMillis()
+        val existing = repository.getUpcomingProgramsFor(channel, upcomingEpg.value, now)
+        val latestEnd = existing.maxOfOrNull { it.endMs } ?: 0L
+        if (!force && existing.isNotEmpty() && latestEnd >= now + 40L * 3600_000L) return
         viewModelScope.launch {
-            repository.prefetchJioChannelEpg(channel.jioChannelId, includeTomorrow = true)
+            repository.prefetchJioChannelEpg(channel.jioChannelId, includeTomorrow = true, force = force)
+        }
+    }
+
+    fun refreshGuideFor(channels: List<Channel>) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val xmlRes = repository.syncJioEpgXml()
+            val jioTargets = channels.filter { it.isJioChannel }.take(15)
+            jioTargets.forEachIndexed { idx, ch ->
+                repository.prefetchJioChannelEpg(
+                    jioChannelId = ch.jioChannelId,
+                    includeTomorrow = true,
+                    force = true,
+                    refreshMaps = idx == jioTargets.lastIndex || (idx + 1) % 5 == 0
+                )
+            }
+            if (jioTargets.isNotEmpty()) {
+                repository.refreshNowPlaying()
+            }
+            _isBusy.value = false
+            xmlRes.onSuccess { count ->
+                emitMessage("Guide refreshed ($count XML entries + 48h live schedule)")
+            }.onFailure {
+                if (jioTargets.isNotEmpty()) {
+                    emitMessage("Refreshed 48h live guide for ${jioTargets.size} channels")
+                } else {
+                    emitMessage("EPG not ready yet: ${it.message}")
+                }
+            }
         }
     }
 

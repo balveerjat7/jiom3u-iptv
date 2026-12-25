@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -72,18 +73,21 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private const val HORIZON_HOURS = 36
+private const val HORIZON_HOURS = 48
 private const val DP_PER_MINUTE = 3.0f // 180.dp per hour
 private val CHANNEL_COL_WIDTH = 110.dp
 private val ROW_HEIGHT = 68.dp
 private val HEADER_HEIGHT = 38.dp
+private val JUMP_HOURS = listOf(0, 6, 12, 24, 36, 48)
 
 @Composable
 fun EpgScreen(
     channels: List<Channel>,
-    upcomingLookup: (Channel, Long) -> List<EpgProgram>,
+    upcomingEpg: Map<String, List<EpgProgram>>,
+    isRefreshing: Boolean = false,
+    upcomingLookup: (Channel, Map<String, List<EpgProgram>>, Long) -> List<EpgProgram>,
     onPrefetchExtendedEpg: (Channel) -> Unit,
-    onSyncJioEpg: () -> Unit,
+    onRefreshGuide: (List<Channel>) -> Unit,
     onPlayLive: (Channel) -> Unit
 ) {
     // Anchor timeline strictly at LIVE NOW (no past programs shown before Live)
@@ -101,17 +105,25 @@ fun EpgScreen(
 
     // Single shared horizontal scroll state keeps ruler + ALL channel rows perfectly synced
     val timelineScroll = rememberScrollState()
+    val jumpChipScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val pxPerHour = with(density) { (60f * DP_PER_MINUTE).dp.toPx() }
 
     val timeFmt = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
     val dayFmt = remember { SimpleDateFormat("EEE", Locale.getDefault()) }
+    val fullDayFmt = remember { SimpleDateFormat("EEE, hh:mm a", Locale.getDefault()) }
 
     var selectedProgramPair by remember { mutableStateOf<Pair<Channel, EpgProgram>?>(null) }
 
-    // Build 30-minute ruler ticks starting strictly from NOW onwards
+    val currentDayOfYear = remember(nowMs) {
+        Calendar.getInstance().apply { timeInMillis = nowMs }.get(Calendar.DAY_OF_YEAR)
+    }
+
+    // Build 30-minute ruler ticks starting strictly from NOW onwards across full 48h
     val ticks = remember(nowMs) {
-        val list = mutableListOf<Pair<Long, String>>()
-        list.add(nowMs to "LIVE NOW")
+        val list = mutableListOf<Triple<Long, String, Boolean>>()
+        list.add(Triple(nowMs, "LIVE NOW", true))
         val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
         val minute = cal.get(Calendar.MINUTE)
         val addMins = if (minute < 30) 30 - minute else 60 - minute
@@ -119,19 +131,22 @@ fun EpgScreen(
         cal.set(Calendar.MILLISECOND, 0)
         cal.add(Calendar.MINUTE, addMins)
 
-        val todayDay = Calendar.getInstance().apply { timeInMillis = nowMs }.get(Calendar.DAY_OF_YEAR)
-        while (cal.timeInMillis < timelineEndMs) {
+        while (cal.timeInMillis <= timelineEndMs) {
             val t = cal.timeInMillis
-            val label = if (cal.get(Calendar.HOUR_OF_DAY) == 0 && cal.get(Calendar.MINUTE) == 0 && cal.get(Calendar.DAY_OF_YEAR) != todayDay) {
-                "${dayFmt.format(Date(t))} 12 AM"
-            } else {
-                timeFmt.format(Date(t))
+            val isMidnight = cal.get(Calendar.HOUR_OF_DAY) == 0 && cal.get(Calendar.MINUTE) == 0
+            val isNextDay = cal.get(Calendar.DAY_OF_YEAR) != currentDayOfYear
+            val label = when {
+                isMidnight && isNextDay -> "${dayFmt.format(Date(t))} 12 AM"
+                isNextDay -> "${dayFmt.format(Date(t))} ${timeFmt.format(Date(t))}"
+                else -> timeFmt.format(Date(t))
             }
-            list.add(t to label)
+            list.add(Triple(t, label, isMidnight && isNextDay))
             cal.add(Calendar.MINUTE, 30)
         }
         list
     }
+
+    val currentHourOffset = if (pxPerHour > 0f) (timelineScroll.value / pxPerHour).toInt() else 0
 
     Column(
         modifier = Modifier
@@ -142,14 +157,14 @@ fun EpgScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
+                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("Live TV Guide", style = MaterialTheme.typography.headlineSmall)
-                Text("Swipe right for next ${HORIZON_HOURS}h • Channels pinned", style = MaterialTheme.typography.bodySmall)
+                Text("Next ${HORIZON_HOURS}h • Swipe right or tap jump chips • Channels pinned", style = MaterialTheme.typography.bodySmall)
             }
             if (timelineScroll.value > 120) {
                 Text(
@@ -164,9 +179,69 @@ fun EpgScreen(
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
-            IconButton(onClick = onSyncJioEpg) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh Guide", tint = AccentCyan)
+            IconButton(onClick = { onRefreshGuide(channels) }) {
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh 48h Guide", tint = AccentCyan)
             }
+        }
+
+        // Quick 48h Time Jump Chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(jumpChipScroll)
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            JUMP_HOURS.forEach { hr ->
+                val isSelected = when (hr) {
+                    0 -> timelineScroll.value < (pxPerHour * 2f)
+                    HORIZON_HOURS -> timelineScroll.maxValue > 0 && timelineScroll.value >= timelineScroll.maxValue - (pxPerHour * 2f)
+                    else -> currentHourOffset in (hr - 2)..(hr + 3)
+                }
+                val label = when (hr) {
+                    0 -> "Now"
+                    else -> "+${hr}h"
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isSelected) AccentCyan.copy(alpha = 0.2f) else BgElevated)
+                        .border(
+                            width = 1.dp,
+                            color = if (isSelected) AccentCyan else BorderSubtle,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                        .clickable {
+                            scope.launch {
+                                val targetPx = if (hr == HORIZON_HOURS) {
+                                    timelineScroll.maxValue
+                                } else {
+                                    (hr * pxPerHour).toInt().coerceIn(0, timelineScroll.maxValue)
+                                }
+                                timelineScroll.animateScrollTo(targetPx)
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        label,
+                        color = if (isSelected) AccentCyan else TextSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        if (isRefreshing) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                color = AccentCyan,
+                trackColor = BgDeep
+            )
+        } else {
+            Spacer(Modifier.height(2.dp))
         }
 
         // Sticky Header Row: "Channel" corner + synced horizontal Time Ruler
@@ -194,7 +269,7 @@ fun EpgScreen(
                     .horizontalScroll(timelineScroll)
             ) {
                 Box(modifier = Modifier.width(totalWidthDp).fillMaxHeight()) {
-                    ticks.forEachIndexed { idx, (tickMs, label) ->
+                    ticks.forEachIndexed { idx, (tickMs, label, highlight) ->
                         val offsetX = (((tickMs - nowMs) / 60_000f) * DP_PER_MINUTE).dp
                         Row(
                             modifier = Modifier
@@ -205,16 +280,26 @@ fun EpgScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(if (idx == 0) 2.dp else 1.dp)
-                                    .fillMaxHeight(if (idx == 0) 1f else 0.45f)
-                                    .background(if (idx == 0) AccentLive else BorderSubtle)
+                                    .width(if (idx == 0 || highlight) 2.dp else 1.dp)
+                                    .fillMaxHeight(if (idx == 0 || highlight) 1f else 0.45f)
+                                    .background(
+                                        when {
+                                            idx == 0 -> AccentLive
+                                            highlight -> AccentCyan.copy(alpha = 0.8f)
+                                            else -> BorderSubtle
+                                        }
+                                    )
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
                                 label,
-                                color = if (idx == 0) AccentLive else TextSecondary,
-                                fontSize = if (idx == 0) 10.5.sp else 11.sp,
-                                fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium,
+                                color = when {
+                                    idx == 0 -> AccentLive
+                                    highlight -> AccentCyan
+                                    else -> TextSecondary
+                                },
+                                fontSize = if (idx == 0 || highlight) 10.5.sp else 11.sp,
+                                fontWeight = if (idx == 0 || highlight) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1
                             )
                         }
@@ -236,9 +321,14 @@ fun EpgScreen(
                 contentPadding = PaddingValues(bottom = 12.dp)
             ) {
                 items(channels.take(250), key = { "epg_grid_${it.id}" }) { ch ->
-                    val programs = remember(ch.id, nowMs) { upcomingLookup(ch, nowMs) }
-                    LaunchedEffect(ch.id, programs.size < 4) {
-                        if (ch.isJioChannel && programs.size < 4) {
+                    // Keyed on upcomingEpg so the row recomposes immediately as offset 0/1/2 data arrives
+                    val programs = remember(ch.id, upcomingEpg, nowMs) {
+                        upcomingLookup(ch, upcomingEpg, nowMs)
+                    }
+                    val latestEndMs = programs.maxOfOrNull { it.endMs } ?: 0L
+                    val needsExtendedFetch = ch.isJioChannel && (programs.isEmpty() || latestEndMs < nowMs + 40L * 3600_000L)
+                    LaunchedEffect(ch.id, needsExtendedFetch) {
+                        if (needsExtendedFetch) {
                             onPrefetchExtendedEpg(ch)
                         }
                     }
@@ -294,7 +384,7 @@ fun EpgScreen(
                                         contentAlignment = Alignment.CenterStart
                                     ) {
                                         Text(
-                                            if (ch.isJioChannel) "Loading upcoming guide..." else "No guide data",
+                                            if (ch.isJioChannel) "Loading 48h guide..." else "No guide data",
                                             color = TextMuted,
                                             fontSize = 11.sp
                                         )
@@ -308,6 +398,12 @@ fun EpgScreen(
                                         val startOffsetDp = (((visStart - nowMs) / 60_000f) * DP_PER_MINUTE).dp
                                         val widthDp = (durationMins * DP_PER_MINUTE).dp
                                         val isLive = prog.isLiveAt(nowMs)
+                                        val progDay = Calendar.getInstance().apply { timeInMillis = prog.startMs }.get(Calendar.DAY_OF_YEAR)
+                                        val timeLabel = if (progDay != currentDayOfYear) {
+                                            "${dayFmt.format(Date(prog.startMs))} ${timeFmt.format(Date(prog.startMs))}–${timeFmt.format(Date(prog.endMs))}"
+                                        } else {
+                                            "${timeFmt.format(Date(prog.startMs))}–${timeFmt.format(Date(prog.endMs))}"
+                                        }
 
                                         Column(
                                             modifier = Modifier
@@ -353,7 +449,7 @@ fun EpgScreen(
                                             }
                                             Column {
                                                 Text(
-                                                    "${timeFmt.format(Date(prog.startMs))}–${timeFmt.format(Date(prog.endMs))}",
+                                                    timeLabel,
                                                     color = if (isLive) AccentCyan else TextSecondary,
                                                     fontSize = 9.5.sp,
                                                     maxLines = 1,
@@ -404,7 +500,7 @@ fun EpgScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "${timeFmt.format(Date(prog.startMs))} – ${timeFmt.format(Date(prog.endMs))} • $durationMin min" +
+                        "${fullDayFmt.format(Date(prog.startMs))} – ${timeFmt.format(Date(prog.endMs))} • $durationMin min" +
                             (if (isLive) " • LIVE NOW" else ""),
                         color = if (isLive) AccentLive else TextSecondary,
                         fontSize = 12.sp,

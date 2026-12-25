@@ -306,26 +306,36 @@ class PlaylistRepository(
             res
         }
 
-    suspend fun prefetchJioChannelEpg(jioChannelId: String, includeTomorrow: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun prefetchJioChannelEpg(
+        jioChannelId: String,
+        includeTomorrow: Boolean = false,
+        force: Boolean = false,
+        refreshMaps: Boolean = true
+    ) = withContext(Dispatchers.IO) {
         if (jioChannelId.isBlank()) return@withContext
         val now = System.currentTimeMillis()
         val key = if (includeTomorrow) "$jioChannelId:ext" else jioChannelId
         val last = epgPrefetchTimestamps[key] ?: 0L
-        if (now - last < 15 * 60_000L) return@withContext
+        if (!force && now - last < 15 * 60_000L) return@withContext
         if (!epgPrefetchInFlight.add(key)) return@withContext
         try {
             epgPrefetchTimestamps[key] = now
             val baseUrl = settingsStore.effectiveJioBaseUrl()
             val merged = mutableListOf<EpgProgram>()
-            jioApi.fetchChannelEpg(baseUrl, jioChannelId, 0).onSuccess { merged.addAll(it) }
-            if (includeTomorrow) {
-                jioApi.fetchChannelEpg(baseUrl, jioChannelId, 1).onSuccess { merged.addAll(it) }
+            val maxOffset = if (includeTomorrow) 2 else 0
+            for (offset in 0..maxOffset) {
+                jioApi.fetchChannelEpg(baseUrl, jioChannelId, offset).onSuccess { merged.addAll(it) }
             }
-            if (merged.isNotEmpty()) {
-                db.replaceEpgForKeyRange("jio:$jioChannelId", merged)
-                _nowPlaying.value = db.getNowPlayingMap()
-                _nextPlaying.value = db.getNextProgramMap()
-                _upcomingEpg.value = db.getUpcomingProgramsMap()
+            val deduped = merged
+                .distinctBy { it.startMs }
+                .sortedBy { it.startMs }
+            if (deduped.isNotEmpty()) {
+                db.replaceEpgForKeyRange("jio:$jioChannelId", deduped)
+                if (refreshMaps) {
+                    _nowPlaying.value = db.getNowPlayingMap()
+                    _nextPlaying.value = db.getNextProgramMap()
+                    _upcomingEpg.value = db.getUpcomingProgramsMap(horizonHours = 48)
+                }
             }
         } finally {
             epgPrefetchInFlight.remove(key)
@@ -359,11 +369,24 @@ class PlaylistRepository(
         map: Map<String, List<EpgProgram>> = _upcomingEpg.value,
         nowMs: Long = System.currentTimeMillis()
     ): List<EpgProgram> {
-        val raw = when {
-            channel.isJioChannel -> map["jio:${channel.jioChannelId}"] ?: map[channel.jioChannelId]
-            else -> null
-        } ?: (if (channel.tvgId.isNotBlank()) map[channel.tvgId] else null) ?: map[channel.name] ?: emptyList()
-        return raw.filter { it.endMs > nowMs }
+        val byStart = LinkedHashMap<Long, EpgProgram>()
+        val keys = buildList {
+            if (channel.isJioChannel) {
+                // Add live-prefetched key first so it takes precedence on startMs collisions
+                add("jio:${channel.jioChannelId}")
+                add(channel.jioChannelId)
+            }
+            if (channel.tvgId.isNotBlank()) add(channel.tvgId)
+            add(channel.name)
+        }
+        for (k in keys) {
+            map[k]?.forEach { prog ->
+                if (prog.endMs > nowMs && !byStart.containsKey(prog.startMs)) {
+                    byStart[prog.startMs] = prog
+                }
+            }
+        }
+        return byStart.values.sortedBy { it.startMs }
     }
 
     fun getCachedScheduleFor(channel: Channel, fromMs: Long, toMs: Long): List<EpgProgram> {
