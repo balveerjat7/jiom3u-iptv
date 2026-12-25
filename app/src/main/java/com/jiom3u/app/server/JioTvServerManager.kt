@@ -351,10 +351,26 @@ class JioTvServerManager(
     }
 
     private fun checkLocalCredentialsFile(): Boolean {
-        val creds = File(jioDataDir, "credentials.json")
-        if (creds.exists() && creds.length() > 10) return true
-        val homeCreds = File(context.filesDir, ".jiotv_go/credentials.json")
-        return homeCreds.exists() && homeCreds.length() > 10
+        // jiotv_go v3.22.0 stores tokens in store_v4.toml (older builds used credentials.json)
+        val tomlCandidates = listOf(
+            File(jioDataDir, "store_v4.toml"),
+            File(context.filesDir, ".jiotv_go/store_v4.toml")
+        )
+        for (toml in tomlCandidates) {
+            if (toml.exists() && toml.length() > 10) {
+                val content = runCatching { toml.readText() }.getOrDefault("")
+                val hasAccess = Regex("""accessToken\s*=\s*"([^"]+)"""").find(content)
+                    ?.groupValues?.getOrNull(1)?.isNotBlank() == true
+                val hasSso = Regex("""ssoToken\s*=\s*"([^"]+)"""").find(content)
+                    ?.groupValues?.getOrNull(1)?.isNotBlank() == true
+                if (hasAccess || hasSso) return true
+            }
+        }
+        val legacyCandidates = listOf(
+            File(jioDataDir, "credentials.json"),
+            File(context.filesDir, ".jiotv_go/credentials.json")
+        )
+        return legacyCandidates.any { it.exists() && it.length() > 10 }
     }
 
     @Synchronized

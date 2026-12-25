@@ -33,7 +33,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,6 +49,7 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.HighQuality
@@ -60,6 +65,8 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,6 +80,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,11 +128,13 @@ import com.jiom3u.app.ui.theme.AccentCyan
 import com.jiom3u.app.ui.theme.AccentIndigo
 import com.jiom3u.app.ui.theme.AccentLive
 import com.jiom3u.app.ui.theme.BgCard
+import com.jiom3u.app.ui.theme.BgElevated
 import com.jiom3u.app.ui.theme.BorderSubtle
 import com.jiom3u.app.ui.theme.TextMuted
 import com.jiom3u.app.ui.theme.TextPrimary
 import com.jiom3u.app.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -162,8 +172,12 @@ private data class VideoTrackOption(
 fun PlayerScreen(
     playback: ActivePlayback,
     channels: List<Channel>,
+    drawerChannels: List<Channel>,
     currentProgram: EpgProgram?,
     nextProgram: EpgProgram?,
+    nowPlayingLookup: (Channel) -> EpgProgram?,
+    nextPlayingLookup: (Channel) -> EpgProgram?,
+    onPrefetchEpg: (Channel) -> Unit,
     defaultAspectRatio: AspectRatioMode,
     autoReconnect: Boolean,
     customUserAgent: String,
@@ -1149,63 +1163,245 @@ fun PlayerScreen(
             }
         }
 
-        // Slide-over quick channel switcher drawer
+        // Slide-over category-swipeable channel switcher drawer with live program guide
         if (showChannelDrawer && !isInPipMode) {
-            Box(
+            CategoryChannelSwitcherDrawer(
+                channels = drawerChannels.ifEmpty { channels },
+                currentChannel = channel,
+                timeFmt = timeFmt,
+                nowPlayingLookup = nowPlayingLookup,
+                nextPlayingLookup = nextPlayingLookup,
+                onPrefetchEpg = onPrefetchEpg,
+                onDismiss = { showChannelDrawer = false },
+                onSelectChannel = { ch ->
+                    showChannelDrawer = false
+                    onSelectChannel(ch)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun CategoryChannelSwitcherDrawer(
+    channels: List<Channel>,
+    currentChannel: Channel,
+    timeFmt: SimpleDateFormat,
+    nowPlayingLookup: (Channel) -> EpgProgram?,
+    nextPlayingLookup: (Channel) -> EpgProgram?,
+    onPrefetchEpg: (Channel) -> Unit,
+    onDismiss: () -> Unit,
+    onSelectChannel: (Channel) -> Unit
+) {
+    val categories = remember(channels) {
+        val groups = channels.map { it.group }.filter { it.isNotBlank() }.distinct().sorted()
+        val hasFavs = channels.any { it.isFavorite }
+        buildList {
+            add("All")
+            if (hasFavs) add("Favorites")
+            addAll(groups)
+        }
+    }
+    val initialPage = remember(categories, currentChannel.group) {
+        val idx = categories.indexOf(currentChannel.group)
+        if (idx >= 0) idx else 0
+    }
+    val pagerState = rememberPagerState(initialPage = initialPage) { categories.size }
+    val chipListState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(pagerState.currentPage) {
+        chipListState.animateScrollToItem(pagerState.currentPage.coerceAtLeast(0))
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.52f))
+            .clickable { onDismiss() }
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(340.dp)
+                .background(BgCard.copy(alpha = 0.97f))
+                .border(1.dp, BorderSubtle)
+                .clickable(enabled = false) {}
+                .padding(top = 12.dp, bottom = 8.dp)
+        ) {
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .clickable { showChannelDrawer = false }
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .width(280.dp)
-                        .background(BgCard.copy(alpha = 0.96f))
-                        .clickable(enabled = false) {}
-                        .padding(12.dp)
-                ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("Switch Channel", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text("Tip: Swipe left/right on video", color = TextMuted, fontSize = 10.5.sp)
-                    Spacer(Modifier.height(8.dp))
+                    Text("Swipe left/right for categories", color = TextMuted, fontSize = 10.5.sp)
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                }
+            }
+
+            // Category chips synced with HorizontalPager
+            LazyRow(
+                state = chipListState,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(categories.size) { index ->
+                    val cat = categories[index]
+                    val selected = pagerState.currentPage == index
+                    FilterChip(
+                        selected = selected,
+                        onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                        label = { Text(cat, fontSize = 11.sp, maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AccentCyan.copy(alpha = 0.24f),
+                            selectedLabelColor = AccentCyan
+                        )
+                    )
+                }
+            }
+
+            HorizontalDivider(color = BorderSubtle.copy(alpha = 0.7f))
+
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            ) { page ->
+                val catName = categories[page]
+                val pageChannels = remember(channels, catName) {
+                    when (catName) {
+                        "All" -> channels
+                        "Favorites" -> channels.filter { it.isFavorite }
+                        else -> channels.filter { it.group == catName }
+                    }
+                }
+                if (pageChannels.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("No channels in $catName", color = TextMuted, fontSize = 12.sp)
+                    }
+                } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.fillMaxSize()
                     ) {
-                        items(channels.take(150), key = { it.id }) { ch ->
-                            val selected = ch.id == channel.id
-                            Row(
+                        items(pageChannels, key = { "${catName}_${it.id}" }) { ch ->
+                            val selected = ch.id == currentChannel.id
+                            val nowProg = nowPlayingLookup(ch)
+                            val nextProg = nextPlayingLookup(ch)
+                            LaunchedEffect(ch.id, nowProg == null) {
+                                if (nowProg == null && ch.isJioChannel) {
+                                    onPrefetchEpg(ch)
+                                }
+                            }
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) AccentCyan.copy(alpha = 0.18f) else Color.Transparent)
-                                    .clickable {
-                                        showChannelDrawer = false
-                                        onSelectChannel(ch)
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AsyncImage(
-                                    model = ch.logoUrl,
-                                    contentDescription = ch.name,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color.White.copy(alpha = 0.08f))
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        ch.name,
-                                        color = if (selected) AccentCyan else TextPrimary,
-                                        fontSize = 13.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(if (selected) AccentCyan.copy(alpha = 0.16f) else BgElevated.copy(alpha = 0.65f))
+                                    .border(
+                                        1.dp,
+                                        if (selected) AccentCyan.copy(alpha = 0.55f) else BorderSubtle.copy(alpha = 0.6f),
+                                        RoundedCornerShape(11.dp)
                                     )
-                                    Text(ch.group, color = TextSecondary, fontSize = 10.sp, maxLines = 1)
+                                    .clickable { onSelectChannel(ch) }
+                                    .padding(horizontal = 9.dp, vertical = 8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    AsyncImage(
+                                        model = ch.logoUrl,
+                                        contentDescription = ch.name,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .padding(2.dp)
+                                    )
+                                    Spacer(Modifier.width(9.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            ch.name,
+                                            color = if (selected) AccentCyan else TextPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(ch.group, color = TextMuted, fontSize = 10.sp, maxLines = 1)
+                                    }
+                                    if (ch.isFavorite) {
+                                        Icon(
+                                            Icons.Default.Favorite,
+                                            contentDescription = null,
+                                            tint = AccentLive,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+
+                                // Live program guide below channel inside Switch Channel drawer
+                                Spacer(Modifier.height(5.dp))
+                                if (nowProg != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(AccentLive)
+                                                .padding(horizontal = 3.dp, vertical = 1.dp)
+                                        ) {
+                                            Text("NOW", color = Color.White, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Text(
+                                            nowProg.title,
+                                            color = TextPrimary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            "${timeFmt.format(Date(nowProg.startMs))}–${timeFmt.format(Date(nowProg.endMs))}",
+                                            color = AccentCyan,
+                                            fontSize = 9.sp
+                                        )
+                                    }
+                                    Spacer(Modifier.height(3.dp))
+                                    LinearProgressIndicator(
+                                        progress = { nowProg.progressAt(System.currentTimeMillis()) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(2.5.dp)
+                                            .clip(RoundedCornerShape(2.dp)),
+                                        color = AccentCyan,
+                                        trackColor = BgCard
+                                    )
+                                    if (nextProg != null) {
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            "Next • ${timeFmt.format(Date(nextProg.startMs))}: ${nextProg.title}",
+                                            color = TextSecondary,
+                                            fontSize = 9.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        if (ch.isJioChannel) "Loading guide..." else "No guide data",
+                                        color = TextMuted.copy(alpha = 0.75f),
+                                        fontSize = 10.sp
+                                    )
                                 }
                             }
                         }

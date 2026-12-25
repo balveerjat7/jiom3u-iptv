@@ -114,8 +114,12 @@ class MainActivity : ComponentActivity() {
                         PlayerScreen(
                             playback = pb,
                             channels = filteredChannels.ifEmpty { visibleChannels },
+                            drawerChannels = visibleChannels,
                             currentProgram = currentProg,
                             nextProgram = nextProg,
+                            nowPlayingLookup = { ch -> viewModel.repository.getCurrentProgramFor(ch, nowPlaying) },
+                            nextPlayingLookup = { ch -> viewModel.repository.getNextProgramFor(ch, nextPlaying) },
+                            onPrefetchEpg = { ch -> viewModel.prefetchEpgFor(ch) },
                             defaultAspectRatio = settings.defaultAspectRatio,
                             autoReconnect = settings.autoReconnect,
                             customUserAgent = settings.customUserAgent,

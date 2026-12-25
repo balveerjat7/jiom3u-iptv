@@ -243,8 +243,9 @@ fun HomeScreen(
             }
         }
 
-        // Prompt banner if JioTV Go server is running but not logged in
-        if (serverStatus.state == ServerRunState.RUNNING && !serverStatus.isLoggedIn && selectedPlaylistId != "M3U_ONLY") {
+        // Prompt banner only if JioTV Go server is running, not logged in, and no JioTV channels are loaded
+        val hasJioChannelsLoaded = channels.any { it.isJioChannel }
+        if (serverStatus.state == ServerRunState.RUNNING && !serverStatus.isLoggedIn && !hasJioChannelsLoaded && selectedPlaylistId != "M3U_ONLY") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
