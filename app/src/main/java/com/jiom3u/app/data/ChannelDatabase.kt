@@ -397,6 +397,70 @@ class ChannelDatabase(context: Context) :
         return map
     }
 
+    fun getNextProgramMap(nowMs: Long = System.currentTimeMillis()): Map<String, EpgProgram> {
+        val map = HashMap<String, EpgProgram>()
+        val windowEnd = nowMs + 6L * 3600_000L
+        readableDatabase.rawQuery(
+            """
+            SELECT channel_key, title, description, category, start_ms, end_ms, poster_url, srno
+            FROM epg_programs
+            WHERE start_ms > ? AND start_ms <= ?
+            ORDER BY start_ms ASC
+            """.trimIndent(),
+            arrayOf(nowMs.toString(), windowEnd.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val key = c.getString(0)
+                if (!map.containsKey(key)) {
+                    map[key] = EpgProgram(
+                        channelKey = key,
+                        title = c.getString(1),
+                        description = c.getString(2),
+                        category = c.getString(3),
+                        startMs = c.getLong(4),
+                        endMs = c.getLong(5),
+                        posterUrl = c.getString(6),
+                        srno = c.getString(7)
+                    )
+                }
+            }
+        }
+        return map
+    }
+
+    fun replaceEpgForKeyRange(channelKey: String, programs: List<EpgProgram>) {
+        if (programs.isEmpty()) return
+        val minStart = programs.minOf { it.startMs }
+        val maxEnd = programs.maxOf { it.endMs }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(
+                "epg_programs",
+                "channel_key = ? AND start_ms >= ? AND end_ms <= ?",
+                arrayOf(channelKey, minStart.toString(), maxEnd.toString())
+            )
+            val stmt = db.compileStatement(
+                "INSERT INTO epg_programs (channel_key, title, description, category, start_ms, end_ms, poster_url, srno) VALUES (?,?,?,?,?,?,?,?)"
+            )
+            programs.forEach { p ->
+                stmt.clearBindings()
+                stmt.bindString(1, p.channelKey)
+                stmt.bindString(2, p.title)
+                stmt.bindString(3, p.description)
+                stmt.bindString(4, p.category)
+                stmt.bindLong(5, p.startMs)
+                stmt.bindLong(6, p.endMs)
+                stmt.bindString(7, p.posterUrl)
+                stmt.bindString(8, p.srno)
+                stmt.executeInsert()
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun getProgramsForKey(channelKey: String, fromMs: Long, toMs: Long): List<EpgProgram> {
         val list = mutableListOf<EpgProgram>()
         readableDatabase.rawQuery(

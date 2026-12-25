@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +78,9 @@ import com.jiom3u.app.ui.theme.BorderSubtle
 import com.jiom3u.app.ui.theme.TextMuted
 import com.jiom3u.app.ui.theme.TextPrimary
 import com.jiom3u.app.ui.theme.TextSecondary
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
@@ -90,6 +94,8 @@ fun HomeScreen(
     preferGridView: Boolean,
     serverStatus: JioTvServerStatus,
     nowPlayingLookup: (Channel) -> EpgProgram?,
+    nextPlayingLookup: (Channel) -> EpgProgram?,
+    onPrefetchEpg: (Channel) -> Unit,
     onSearchChange: (String) -> Unit,
     onSelectPlaylist: (String) -> Unit,
     onSelectCategory: (String) -> Unit,
@@ -101,6 +107,7 @@ fun HomeScreen(
     onOpenPlaylists: () -> Unit
 ) {
     var searchExpanded by remember { mutableStateOf(false) }
+    val timeFmt = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
 
     Column(
         modifier = Modifier
@@ -275,9 +282,10 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(recentChannels, key = { "rec_${it.id}" }) { ch ->
+                    val recNow = nowPlayingLookup(ch)
                     Row(
                         modifier = Modifier
-                            .width(156.dp)
+                            .width(172.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(BgCard)
                             .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
@@ -289,7 +297,13 @@ fun HomeScreen(
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(ch.name, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(ch.group, color = TextMuted, fontSize = 10.sp, maxLines = 1)
+                            Text(
+                                recNow?.title ?: ch.group,
+                                color = if (recNow != null) AccentCyan.copy(alpha = 0.9f) else TextMuted,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -302,16 +316,23 @@ fun HomeScreen(
             EmptyChannelsState(onOpenPlaylists = onOpenPlaylists, onOpenJioLogin = onOpenJioLogin)
         } else if (preferGridView) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 112.dp),
+                columns = GridCells.Adaptive(minSize = 122.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 items(channels, key = { it.id }) { ch ->
+                    val nowProg = nowPlayingLookup(ch)
+                    LaunchedEffect(ch.id, nowProg == null) {
+                        if (nowProg == null && ch.isJioChannel) {
+                            onPrefetchEpg(ch)
+                        }
+                    }
                     ChannelGridCard(
                         channel = ch,
-                        nowProgram = nowPlayingLookup(ch),
+                        nowProgram = nowProg,
+                        timeFmt = timeFmt,
                         onClick = { onPlayChannel(ch) },
                         onLongClick = { onEditChannel(ch) }
                     )
@@ -320,13 +341,22 @@ fun HomeScreen(
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 items(channels, key = { it.id }) { ch ->
+                    val nowProg = nowPlayingLookup(ch)
+                    val nextProg = nextPlayingLookup(ch)
+                    LaunchedEffect(ch.id, nowProg == null) {
+                        if (nowProg == null && ch.isJioChannel) {
+                            onPrefetchEpg(ch)
+                        }
+                    }
                     ChannelListRow(
                         channel = ch,
-                        nowProgram = nowPlayingLookup(ch),
+                        nowProgram = nowProg,
+                        nextProgram = nextProg,
+                        timeFmt = timeFmt,
                         onClick = { onPlayChannel(ch) },
                         onLongClick = { onEditChannel(ch) },
                         onToggleFavorite = { onToggleFavorite(ch) }
@@ -342,6 +372,7 @@ fun HomeScreen(
 private fun ChannelGridCard(
     channel: Channel,
     nowProgram: EpgProgram?,
+    timeFmt: SimpleDateFormat,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -355,7 +386,7 @@ private fun ChannelGridCard(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            ChannelLogoBox(channel, sizeDp = 52, modifier = Modifier.align(Alignment.Center))
+            ChannelLogoBox(channel, sizeDp = 50, modifier = Modifier.align(Alignment.Center))
             if (channel.isFavorite) {
                 Icon(
                     Icons.Default.Favorite,
@@ -376,7 +407,7 @@ private fun ChannelGridCard(
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(7.dp))
         Text(
             channel.name,
             color = TextPrimary,
@@ -385,20 +416,43 @@ private fun ChannelGridCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Text(
-            nowProgram?.title ?: channel.group,
-            color = if (nowProgram != null) AccentCyan.copy(alpha = 0.85f) else TextMuted,
-            fontSize = 10.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Spacer(Modifier.height(3.dp))
         if (nowProgram != null) {
+            Text(
+                nowProgram.title,
+                color = AccentCyan,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "${timeFmt.format(Date(nowProgram.startMs))} - ${timeFmt.format(Date(nowProgram.endMs))}",
+                color = TextMuted,
+                fontSize = 9.sp,
+                maxLines = 1
+            )
             Spacer(Modifier.height(4.dp))
             LinearProgressIndicator(
                 progress = { nowProgram.progressAt(System.currentTimeMillis()) },
-                modifier = Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)),
+                modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),
                 color = AccentCyan,
                 trackColor = BgElevated
+            )
+        } else {
+            Text(
+                channel.group,
+                color = TextMuted,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (channel.isJioChannel) "Loading guide..." else "No guide data",
+                color = TextMuted.copy(alpha = 0.7f),
+                fontSize = 9.sp,
+                maxLines = 1
             )
         }
     }
@@ -409,62 +463,129 @@ private fun ChannelGridCard(
 private fun ChannelListRow(
     channel: Channel,
     nowProgram: EpgProgram?,
+    nextProgram: EpgProgram?,
+    timeFmt: SimpleDateFormat,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(BgCard)
             .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 11.dp, vertical = 10.dp)
     ) {
-        ChannelLogoBox(channel, sizeDp = 46)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ChannelLogoBox(channel, sizeDp = 46)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        channel.name,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (channel.isHd) MiniBadge("HD", AccentCyan)
+                    if (channel.isJioChannel) MiniBadge("JIO", AccentIndigo)
+                    if (channel.isCatchupAvailable) MiniBadge("7D", AccentGreen)
+                }
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    channel.name,
-                    color = TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    buildString {
+                        append(channel.group)
+                        if (channel.language.isNotBlank()) append(" • ${channel.language}")
+                    },
+                    color = TextMuted,
+                    fontSize = 11.sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    overflow = TextOverflow.Ellipsis
                 )
-                if (channel.isHd) MiniBadge("HD", AccentCyan)
-                if (channel.isJioChannel) MiniBadge("JIO", AccentIndigo)
-                if (channel.isCatchupAvailable) MiniBadge("7D", AccentGreen)
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                nowProgram?.title ?: "${channel.group}${if (channel.language.isNotBlank()) " • ${channel.language}" else ""}",
-                color = if (nowProgram != null) TextSecondary else TextMuted,
-                fontSize = 11.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (nowProgram != null) {
-                Spacer(Modifier.height(4.dp))
-                LinearProgressIndicator(
-                    progress = { nowProgram.progressAt(System.currentTimeMillis()) },
-                    modifier = Modifier.fillMaxWidth(0.85f).height(2.5.dp).clip(RoundedCornerShape(2.dp)),
-                    color = AccentCyan,
-                    trackColor = BgElevated
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    if (channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = "Favorite",
+                    tint = if (channel.isFavorite) AccentLive else TextMuted,
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
-        IconButton(onClick = onToggleFavorite) {
-            Icon(
-                if (channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                contentDescription = "Favorite",
-                tint = if (channel.isFavorite) AccentLive else TextMuted,
-                modifier = Modifier.size(20.dp)
-            )
+
+        // Live EPG guide strip directly below channel
+        Spacer(Modifier.height(8.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(9.dp))
+                .background(BgElevated.copy(alpha = 0.72f))
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            if (nowProgram != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(AccentLive)
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    ) {
+                        Text("NOW", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        nowProgram.title,
+                        color = TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "${timeFmt.format(Date(nowProgram.startMs))}–${timeFmt.format(Date(nowProgram.endMs))}",
+                        color = AccentCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { nowProgram.progressAt(System.currentTimeMillis()) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = AccentCyan,
+                    trackColor = BgCard
+                )
+                if (nextProgram != null) {
+                    Text(
+                        "Next • ${timeFmt.format(Date(nextProgram.startMs))}: ${nextProgram.title}",
+                        color = TextSecondary,
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                Text(
+                    if (channel.isJioChannel) "Live Guide loading..." else "No EPG guide available",
+                    color = TextMuted,
+                    fontSize = 11.sp
+                )
+            }
         }
     }
 }

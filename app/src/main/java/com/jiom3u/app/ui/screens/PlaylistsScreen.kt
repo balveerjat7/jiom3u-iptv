@@ -29,7 +29,7 @@ import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
@@ -250,7 +250,7 @@ fun PlaylistsScreen(
                     if (serverStatus.isLoggedIn) {
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = onLogoutJio) {
-                            Icon(Icons.Default.Logout, contentDescription = "Logout JioTV", tint = AccentLive, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Logout JioTV", tint = AccentLive, modifier = Modifier.size(18.dp))
                         }
                     }
                 }

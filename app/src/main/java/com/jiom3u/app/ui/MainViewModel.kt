@@ -12,6 +12,7 @@ import com.jiom3u.app.model.JioTvQuality
 import com.jiom3u.app.model.JioTvServerStatus
 import com.jiom3u.app.model.Playlist
 import com.jiom3u.app.model.ServerRunState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -42,6 +43,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val playlists: StateFlow<List<Playlist>> = repository.playlists
     val allChannels: StateFlow<List<Channel>> = repository.channels
     val nowPlaying: StateFlow<Map<String, EpgProgram>> = repository.nowPlaying
+    val nextPlaying: StateFlow<Map<String, EpgProgram>> = repository.nextPlaying
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -130,14 +132,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             serverStatus.collect { st ->
                 if (st.state == ServerRunState.RUNNING && st.isLoggedIn && !autoSyncedOnce) {
                     val hasJio = allChannels.value.any { it.isJioChannel }
+                    autoSyncedOnce = true
                     if (!hasJio) {
-                        autoSyncedOnce = true
                         syncJioChannels(silent = true)
-                    } else {
-                        autoSyncedOnce = true
+                    } else if (nowPlaying.value.isEmpty() && settingsStore.current.jioEnableEpg) {
+                        scheduleJioEpgRetry()
                     }
                 }
             }
+        }
+
+        // Keep live EPG now/next guide fresh every 60 seconds
+        viewModelScope.launch {
+            while (true) {
+                delay(60_000L)
+                repository.refreshNowPlaying()
+            }
+        }
+    }
+
+    private fun scheduleJioEpgRetry() {
+        viewModelScope.launch {
+            repeat(6) { attempt ->
+                if (attempt > 0) delay(20_000L)
+                val res = repository.syncJioEpgXml()
+                if (res.isSuccess && (res.getOrNull() ?: 0) > 0) return@launch
+            }
+        }
+    }
+
+    fun prefetchEpgFor(channel: Channel) {
+        if (!channel.isJioChannel) return
+        if (repository.getCurrentProgramFor(channel, nowPlaying.value) != null) return
+        viewModelScope.launch {
+            repository.prefetchJioChannelEpg(channel.jioChannelId)
         }
     }
 
@@ -173,7 +201,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             channel.streamUrl
         }
         _activePlayback.value = ActivePlayback(channel = channel, overrideUrl = url, quality = quality)
-        viewModelScope.launch { repository.markPlayed(channel) }
+        viewModelScope.launch {
+            repository.markPlayed(channel)
+            if (channel.isJioChannel) {
+                repository.prefetchJioChannelEpg(channel.jioChannelId)
+            }
+        }
+    }
+
+    fun playAdjacentChannel(delta: Int): Channel? {
+        val current = _activePlayback.value?.channel ?: return null
+        val list = filteredChannels.value.ifEmpty { visibleChannels.value }
+        if (list.size <= 1) return null
+        val idx = list.indexOfFirst { it.id == current.id }
+        val nextIdx = if (idx < 0) 0 else ((idx + delta) % list.size + list.size) % list.size
+        val next = list[nextIdx]
+        playChannel(next)
+        return next
     }
 
     fun switchQuality(quality: JioTvQuality) {
@@ -258,7 +302,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             res.onSuccess { count ->
                 emitMessage("Synced $count JioTV channels")
                 if (settingsStore.current.jioEnableEpg) {
-                    launch { repository.syncJioEpgXml() }
+                    scheduleJioEpgRetry()
                 }
             }.onFailure {
                 if (!silent) emitMessage("JioTV sync failed: ${it.message}")

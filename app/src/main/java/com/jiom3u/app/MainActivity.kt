@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
                 val selectedCategory by viewModel.selectedCategory.collectAsState()
                 val searchQuery by viewModel.searchQuery.collectAsState()
                 val nowPlaying by viewModel.nowPlaying.collectAsState()
+                val nextPlaying by viewModel.nextPlaying.collectAsState()
                 val activePlayback by viewModel.activePlayback.collectAsState()
                 val isLocked by viewModel.isLocked.collectAsState()
                 val inPip by isInPipModeState
@@ -107,16 +108,21 @@ class MainActivity : ComponentActivity() {
                         val currentProg = remember(pb.channel.id, nowPlaying) {
                             viewModel.repository.getCurrentProgramFor(pb.channel, nowPlaying)
                         }
+                        val nextProg = remember(pb.channel.id, nextPlaying) {
+                            viewModel.repository.getNextProgramFor(pb.channel, nextPlaying)
+                        }
                         PlayerScreen(
                             playback = pb,
-                            channels = visibleChannels,
+                            channels = filteredChannels.ifEmpty { visibleChannels },
                             currentProgram = currentProg,
+                            nextProgram = nextProg,
                             defaultAspectRatio = settings.defaultAspectRatio,
                             autoReconnect = settings.autoReconnect,
                             customUserAgent = settings.customUserAgent,
                             isInPipMode = inPip,
                             onBack = { viewModel.closePlayer() },
                             onSelectChannel = { viewModel.playChannel(it) },
+                            onSwipeChannel = { delta -> viewModel.playAdjacentChannel(delta) },
                             onSwitchQuality = { viewModel.switchQuality(it) },
                             onToggleFavorite = { viewModel.toggleFavorite(it) },
                             onEnterPip = { enterPlayerPip() }
@@ -152,7 +158,7 @@ class MainActivity : ComponentActivity() {
                                 NavigationBarItem(
                                     selected = selectedTab == 2,
                                     onClick = { selectedTab = 2 },
-                                    icon = { Icon(Icons.Default.PlaylistPlay, contentDescription = null) },
+                                    icon = { Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null) },
                                     label = { Text("Sources") },
                                     colors = navColors
                                 )
@@ -179,6 +185,8 @@ class MainActivity : ComponentActivity() {
                                     preferGridView = settings.preferGridView,
                                     serverStatus = serverStatus,
                                     nowPlayingLookup = { ch -> viewModel.repository.getCurrentProgramFor(ch, nowPlaying) },
+                                    nextPlayingLookup = { ch -> viewModel.repository.getNextProgramFor(ch, nextPlaying) },
+                                    onPrefetchEpg = { ch -> viewModel.prefetchEpgFor(ch) },
                                     onSearchChange = { viewModel.setSearchQuery(it) },
                                     onSelectPlaylist = { viewModel.selectPlaylistFilter(it) },
                                     onSelectCategory = { viewModel.selectCategory(it) },

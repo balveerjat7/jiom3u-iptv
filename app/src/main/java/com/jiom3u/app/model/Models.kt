@@ -120,7 +120,7 @@ data class AppSettings(
     val defaultAspectRatio: AspectRatioMode = AspectRatioMode.FIT,
     val autoReconnect: Boolean = true,
     val customUserAgent: String = "",
-    val preferGridView: Boolean = true,
+    val preferGridView: Boolean = false,
     val pinLockEnabled: Boolean = false,
     val pinHash: String = "",
     val selectedPlaylistFilter: String = "ALL"

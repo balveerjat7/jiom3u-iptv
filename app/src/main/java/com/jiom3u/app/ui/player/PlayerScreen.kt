@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
+import android.provider.Settings
 import android.util.Base64
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -16,8 +17,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,11 +38,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
@@ -49,10 +55,12 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenRotation
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -87,6 +95,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -105,14 +117,45 @@ import com.jiom3u.app.model.EpgProgram
 import com.jiom3u.app.model.JioTvQuality
 import com.jiom3u.app.ui.ActivePlayback
 import com.jiom3u.app.ui.theme.AccentCyan
+import com.jiom3u.app.ui.theme.AccentIndigo
 import com.jiom3u.app.ui.theme.AccentLive
 import com.jiom3u.app.ui.theme.BgCard
 import com.jiom3u.app.ui.theme.BorderSubtle
+import com.jiom3u.app.ui.theme.TextMuted
 import com.jiom3u.app.ui.theme.TextPrimary
 import com.jiom3u.app.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private enum class DragMode {
+    NONE,
+    CHANNEL_SWIPE,
+    BRIGHTNESS,
+    VOLUME
+}
+
+private data class AudioTrackOption(
+    val id: String,
+    val label: String,
+    val trackGroup: TrackGroup,
+    val trackIndex: Int,
+    val isSelected: Boolean
+)
+
+private data class VideoTrackOption(
+    val id: String,
+    val label: String,
+    val height: Int,
+    val trackGroup: TrackGroup,
+    val trackIndex: Int,
+    val isSelected: Boolean
+)
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -120,12 +163,14 @@ fun PlayerScreen(
     playback: ActivePlayback,
     channels: List<Channel>,
     currentProgram: EpgProgram?,
+    nextProgram: EpgProgram?,
     defaultAspectRatio: AspectRatioMode,
     autoReconnect: Boolean,
     customUserAgent: String,
     isInPipMode: Boolean,
     onBack: () -> Unit,
     onSelectChannel: (Channel) -> Unit,
+    onSwipeChannel: (Int) -> Channel?,
     onSwitchQuality: (JioTvQuality) -> Unit,
     onToggleFavorite: (Channel) -> Unit,
     onEnterPip: () -> Unit
@@ -134,30 +179,61 @@ fun PlayerScreen(
     val activity = context as? Activity
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    val timeFmt = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
 
     var showControls by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var showChannelDrawer by remember { mutableStateOf(false) }
-    var showQualityMenu by remember { mutableStateOf(false) }
+    var showResolutionMenu by remember { mutableStateOf(false) }
+    var showAudioMenu by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(true) }
+    var isMuted by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var aspectRatio by remember { mutableStateOf(defaultAspectRatio) }
     var isLandscape by remember { mutableStateOf(true) }
     var retryToken by remember { mutableIntStateOf(0) }
 
+    // Track state
+    var audioTracks by remember(playback.channel.id) { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
+    var videoTracks by remember(playback.channel.id) { mutableStateOf<List<VideoTrackOption>>(emptyList()) }
+    var selectedAudioId by remember(playback.channel.id) { mutableStateOf<String?>(null) }
+    var selectedVideoId by remember(playback.channel.id) { mutableStateOf<String?>(null) }
+    var activeVideoHeight by remember(playback.channel.id) { mutableIntStateOf(0) }
+
     // Swipe HUD state
     var hudLabel by remember { mutableStateOf<String?>(null) }
     var hudProgress by remember { mutableFloatStateOf(0f) }
-    var isVolumeHud by remember { mutableStateOf(false) }
-    var currentBrightness by remember {
-        mutableFloatStateOf(
-            activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0f } ?: 0.5f
-        )
+    var hudIcon by remember { mutableStateOf("volume") } // volume, brightness, channel
+    var channelSwipeToast by remember { mutableStateOf<String?>(null) }
+
+    // Continuous float accumulators for smooth volume/brightness swipe
+    var brightnessFloat by remember {
+        val winB = activity?.window?.attributes?.screenBrightness ?: -1f
+        val initB = if (winB in 0f..1f) {
+            winB
+        } else {
+            runCatching {
+                Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
+            }.getOrDefault(0.5f)
+        }
+        mutableFloatStateOf(initB.coerceIn(0.05f, 1f))
+    }
+    var volumeFloat by remember {
+        mutableFloatStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume)
     }
 
     val channel = playback.channel
     val streamUrl = playback.overrideUrl ?: channel.streamUrl
+
+    // Neighbor channel previews for swipe
+    val currentIndex = remember(channel.id, channels) { channels.indexOfFirst { it.id == channel.id } }
+    val nextChannelPreview = remember(currentIndex, channels) {
+        if (channels.size > 1 && currentIndex >= 0) channels[(currentIndex + 1) % channels.size] else null
+    }
+    val prevChannelPreview = remember(currentIndex, channels) {
+        if (channels.size > 1 && currentIndex >= 0) channels[(currentIndex - 1 + channels.size) % channels.size] else null
+    }
 
     // Immersive fullscreen & landscape orientation handling
     DisposableEffect(isLandscape) {
@@ -185,31 +261,40 @@ fun PlayerScreen(
     }
 
     // Auto-hide controls
-    LaunchedEffect(showControls, showChannelDrawer, showQualityMenu, isLocked) {
-        if (showControls && !showChannelDrawer && !showQualityMenu) {
-            delay(4500)
+    LaunchedEffect(showControls, showChannelDrawer, showResolutionMenu, showAudioMenu, isLocked) {
+        if (showControls && !showChannelDrawer && !showResolutionMenu && !showAudioMenu) {
+            delay(4800)
             showControls = false
         }
     }
 
-    // Clear swipe HUD after delay
+    // Auto-clear swipe HUD
     LaunchedEffect(hudLabel, hudProgress) {
         if (hudLabel != null) {
-            delay(1200)
+            delay(1100)
             hudLabel = null
+        }
+    }
+
+    LaunchedEffect(channelSwipeToast) {
+        if (channelSwipeToast != null) {
+            delay(1500)
+            channelSwipeToast = null
         }
     }
 
     BackHandler {
         when {
             showChannelDrawer -> showChannelDrawer = false
+            showAudioMenu -> showAudioMenu = false
+            showResolutionMenu -> showResolutionMenu = false
             isLocked -> showControls = true
             else -> onBack()
         }
     }
 
     val effectiveUserAgent = channel.userAgent.ifBlank { customUserAgent }
-        .ifBlank { "JioM3U-IPTV/1.0 (Android; Media3)" }
+        .ifBlank { "JioM3U-IPTV/1.1 (Android; Media3)" }
 
     val okHttpClient = remember {
         OkHttpClient.Builder()
@@ -232,7 +317,6 @@ fun PlayerScreen(
             .build()
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-        // Configure DRM callback if channel specifies ClearKey or Widevine
         if (channel.drmLicenseKey.isNotBlank()) {
             val isClearKey = channel.drmLicenseType.contains("clearkey", ignoreCase = true)
             val isWidevine = channel.drmLicenseType.contains("widevine", ignoreCase = true)
@@ -262,6 +346,10 @@ fun PlayerScreen(
             .apply {
                 playWhenReady = true
             }
+    }
+
+    LaunchedEffect(isMuted, exoPlayer) {
+        exoPlayer.volume = if (isMuted) 0f else 1f
     }
 
     LaunchedEffect(streamUrl, retryToken) {
@@ -295,6 +383,78 @@ fun PlayerScreen(
                 isPlaying = playing
             }
 
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.height > 0) activeVideoHeight = videoSize.height
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                val parsedAudio = mutableListOf<AudioTrackOption>()
+                val parsedVideo = mutableListOf<VideoTrackOption>()
+                for (gIdx in tracks.groups.indices) {
+                    val group = tracks.groups[gIdx]
+                    when (group.type) {
+                        C.TRACK_TYPE_AUDIO -> {
+                            for (tIdx in 0 until group.length) {
+                                if (!group.isTrackSupported(tIdx)) continue
+                                val f = group.getTrackFormat(tIdx)
+                                val lang = formatLanguage(f.language)
+                                val chDesc = when (f.channelCount) {
+                                    1 -> "Mono"
+                                    2 -> "Stereo"
+                                    6 -> "5.1"
+                                    8 -> "7.1"
+                                    else -> if (f.channelCount > 0) "${f.channelCount}ch" else ""
+                                }
+                                val br = if (f.bitrate > 0) "${f.bitrate / 1000} kbps" else ""
+                                val titleParts = listOfNotNull(
+                                    f.label?.takeIf { it.isNotBlank() } ?: lang,
+                                    chDesc.takeIf { it.isNotBlank() },
+                                    br.takeIf { it.isNotBlank() }
+                                )
+                                val label = titleParts.joinToString(" • ").ifBlank { "Track ${parsedAudio.size + 1}" }
+                                parsedAudio.add(
+                                    AudioTrackOption(
+                                        id = "a_${gIdx}_$tIdx",
+                                        label = label,
+                                        trackGroup = group.mediaTrackGroup,
+                                        trackIndex = tIdx,
+                                        isSelected = group.isTrackSelected(tIdx)
+                                    )
+                                )
+                            }
+                        }
+
+                        C.TRACK_TYPE_VIDEO -> {
+                            for (tIdx in 0 until group.length) {
+                                if (!group.isTrackSupported(tIdx)) continue
+                                val f = group.getTrackFormat(tIdx)
+                                if (f.height <= 0) continue
+                                val br = if (f.bitrate > 0) {
+                                    val mbps = f.bitrate / 1_000_000f
+                                    if (mbps >= 1f) String.format(Locale.US, "%.1f Mbps", mbps)
+                                    else "${f.bitrate / 1000} kbps"
+                                } else ""
+                                val label = if (br.isNotBlank()) "${f.height}p • $br" else "${f.height}p"
+                                parsedVideo.add(
+                                    VideoTrackOption(
+                                        id = "v_${gIdx}_$tIdx",
+                                        label = label,
+                                        height = f.height,
+                                        trackGroup = group.mediaTrackGroup,
+                                        trackIndex = tIdx,
+                                        isSelected = group.isTrackSelected(tIdx)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                audioTracks = parsedAudio
+                videoTracks = parsedVideo
+                    .distinctBy { it.height }
+                    .sortedByDescending { it.height }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 errorText = error.message ?: "Playback error (${error.errorCodeName})"
                 isBuffering = false
@@ -307,13 +467,11 @@ fun PlayerScreen(
         }
     }
 
-    // Auto-reconnect once after brief pause on error
+    // Auto-reconnect on transient error
     LaunchedEffect(errorText, autoReconnect) {
         if (errorText != null && autoReconnect) {
             delay(3500)
-            if (errorText != null) {
-                retryToken++
-            }
+            if (errorText != null) retryToken++
         }
     }
 
@@ -335,33 +493,102 @@ fun PlayerScreen(
                     }
                 )
             }
-            .pointerInput(isLocked) {
+            .pointerInput(isLocked, channel.id, channels.size) {
                 if (isLocked) return@pointerInput
-                detectVerticalDragGestures { change, dragAmount ->
-                    val width = size.width.coerceAtLeast(1)
-                    val delta = -dragAmount / size.height.coerceAtLeast(1) * 1.4f
-                    if (change.position.x < width / 2f) {
-                        // Left: Brightness
-                        val next = (currentBrightness + delta).coerceIn(0.05f, 1f)
-                        currentBrightness = next
-                        activity?.window?.let { win ->
-                            val lp = win.attributes
-                            lp.screenBrightness = next
-                            win.attributes = lp
+                var dragMode = DragMode.NONE
+                var totalDx = 0f
+                var totalDy = 0f
+                var startX = 0f
+                var lastAppliedVolStep = -1
+
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        dragMode = DragMode.NONE
+                        totalDx = 0f
+                        totalDy = 0f
+                        startX = offset.x
+                        // Snapshot fresh starting values once per gesture so float deltas never stall!
+                        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        volumeFloat = (curVol.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
+                        lastAppliedVolStep = curVol
+
+                        val winB = activity?.window?.attributes?.screenBrightness ?: -1f
+                        if (winB in 0f..1f) {
+                            brightnessFloat = winB.coerceIn(0.05f, 1f)
                         }
-                        isVolumeHud = false
-                        hudProgress = next
-                        hudLabel = "Brightness ${(next * 100).toInt()}%"
-                    } else {
-                        // Right: Volume
-                        val cur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume
-                        val next = (cur + delta).coerceIn(0f, 1f)
-                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (next * maxVolume).toInt(), 0)
-                        isVolumeHud = true
-                        hudProgress = next
-                        hudLabel = "Volume ${(next * 100).toInt()}%"
+                    },
+                    onDrag = { change, dragAmount ->
+                        totalDx += dragAmount.x
+                        totalDy += dragAmount.y
+
+                        if (dragMode == DragMode.NONE) {
+                            val threshold = 18f
+                            if (abs(totalDx) > threshold || abs(totalDy) > threshold) {
+                                dragMode = if (abs(totalDx) > abs(totalDy) * 1.15f) {
+                                    DragMode.CHANNEL_SWIPE
+                                } else if (startX < size.width / 2f) {
+                                    DragMode.BRIGHTNESS
+                                } else {
+                                    DragMode.VOLUME
+                                }
+                            }
+                        }
+
+                        when (dragMode) {
+                            DragMode.BRIGHTNESS -> {
+                                change.consume()
+                                val delta = -dragAmount.y / (size.height.coerceAtLeast(1) * 0.65f)
+                                brightnessFloat = (brightnessFloat + delta).coerceIn(0.02f, 1f)
+                                activity?.window?.let { win ->
+                                    val lp = win.attributes
+                                    lp.screenBrightness = brightnessFloat
+                                    win.attributes = lp
+                                }
+                                hudIcon = "brightness"
+                                hudProgress = brightnessFloat
+                                hudLabel = "Brightness ${(brightnessFloat * 100).roundToInt()}%"
+                            }
+
+                            DragMode.VOLUME -> {
+                                change.consume()
+                                val delta = -dragAmount.y / (size.height.coerceAtLeast(1) * 0.65f)
+                                volumeFloat = (volumeFloat + delta).coerceIn(0f, 1f)
+                                val targetStep = (volumeFloat * maxVolume).roundToInt().coerceIn(0, maxVolume)
+                                if (targetStep != lastAppliedVolStep) {
+                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
+                                    lastAppliedVolStep = targetStep
+                                    isMuted = targetStep == 0
+                                }
+                                hudIcon = "volume"
+                                hudProgress = volumeFloat
+                                hudLabel = "Volume ${(volumeFloat * 100).roundToInt()}%"
+                            }
+
+                            DragMode.CHANNEL_SWIPE -> {
+                                change.consume()
+                                hudIcon = "channel"
+                                val preview = if (totalDx < 0) nextChannelPreview else prevChannelPreview
+                                if (preview != null) {
+                                    hudLabel = if (totalDx < 0) "Next → ${preview.name}" else "← Prev: ${preview.name}"
+                                }
+                            }
+
+                            DragMode.NONE -> Unit
+                        }
+                    },
+                    onDragEnd = {
+                        if (dragMode == DragMode.CHANNEL_SWIPE && abs(totalDx) > 100f) {
+                            val switched = if (totalDx < 0) onSwipeChannel(+1) else onSwipeChannel(-1)
+                            if (switched != null) {
+                                channelSwipeToast = switched.name
+                            }
+                        }
+                        dragMode = DragMode.NONE
+                    },
+                    onDragCancel = {
+                        dragMode = DragMode.NONE
                     }
-                }
+                )
             }
     ) {
         AndroidView(
@@ -400,7 +627,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.Black.copy(alpha = 0.8f))
+                    .background(Color.Black.copy(alpha = 0.82f))
                     .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
                     .padding(horizontal = 24.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -424,31 +651,55 @@ fun PlayerScreen(
             }
         }
 
-        // Brightness / Volume Swipe HUD
+        // Brightness / Volume / Channel Swipe HUD
         if (hudLabel != null && !isInPipMode) {
             Row(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Color.Black.copy(alpha = 0.72f))
+                    .background(Color.Black.copy(alpha = 0.78f))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    if (isVolumeHud) Icons.Default.VolumeUp else Icons.Default.Brightness6,
-                    contentDescription = null,
-                    tint = AccentCyan,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                LinearProgressIndicator(
-                    progress = { hudProgress },
-                    modifier = Modifier.width(100.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
-                    color = AccentCyan,
-                    trackColor = Color.White.copy(alpha = 0.25f)
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(hudLabel!!, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                if (hudIcon == "channel") {
+                    Text(hudLabel!!, color = AccentCyan, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                } else {
+                    Icon(
+                        when {
+                            hudIcon == "brightness" -> Icons.Default.Brightness6
+                            hudProgress <= 0.01f -> Icons.AutoMirrored.Filled.VolumeOff
+                            else -> Icons.AutoMirrored.Filled.VolumeUp
+                        },
+                        contentDescription = null,
+                        tint = AccentCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    LinearProgressIndicator(
+                        progress = { hudProgress },
+                        modifier = Modifier.width(110.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
+                        color = AccentCyan,
+                        trackColor = Color.White.copy(alpha = 0.25f)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(hudLabel!!, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+
+        // Brief channel switched toast when swipe ends
+        if (channelSwipeToast != null && hudLabel == null && !isInPipMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 24.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.Black.copy(alpha = 0.75f))
+                    .border(1.dp, AccentCyan.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Text(channelSwipeToast!!, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -479,9 +730,9 @@ fun PlayerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent))
+                                Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.88f), Color.Transparent))
                             )
-                            .padding(horizontal = 10.dp, vertical = 12.dp)
+                            .padding(horizontal = 10.dp, vertical = 10.dp)
                             .align(Alignment.TopCenter),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -534,42 +785,6 @@ fun PlayerScreen(
                             }
                         }
 
-                        if (channel.isJioChannel) {
-                            Box {
-                                Text(
-                                    playback.quality.label,
-                                    color = AccentCyan,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Color.White.copy(alpha = 0.12f))
-                                        .clickable { showQualityMenu = true }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                                DropdownMenu(
-                                    expanded = showQualityMenu,
-                                    onDismissRequest = { showQualityMenu = false },
-                                    modifier = Modifier.background(BgCard)
-                                ) {
-                                    JioTvQuality.entries.forEach { q ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    q.label,
-                                                    color = if (q == playback.quality) AccentCyan else TextPrimary
-                                                )
-                                            },
-                                            onClick = {
-                                                showQualityMenu = false
-                                                onSwitchQuality(q)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
                         IconButton(onClick = { onToggleFavorite(channel) }) {
                             Icon(
                                 if (channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -578,48 +793,104 @@ fun PlayerScreen(
                             )
                         }
                         IconButton(onClick = { showChannelDrawer = true }) {
-                            Icon(Icons.Default.List, contentDescription = "Channels", tint = Color.White)
+                            Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Channels", tint = Color.White)
                         }
                     }
 
-                    // Center Play/Pause
-                    IconButton(
-                        onClick = {
-                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                        },
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f))
+                    // Center Prev / Play-Pause / Next controls
+                    Row(
+                        modifier = Modifier.align(Alignment.Center),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(26.dp)
                     ) {
-                        Icon(
-                            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = "Play/Pause",
-                            tint = Color.White,
-                            modifier = Modifier.size(36.dp)
-                        )
+                        IconButton(
+                            onClick = { onSwipeChannel(-1) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.5f))
+                        ) {
+                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous channel", tint = Color.White, modifier = Modifier.size(28.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            },
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.6f))
+                        ) {
+                            Icon(
+                                if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = "Play/Pause",
+                                tint = Color.White,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onSwipeChannel(+1) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.5f))
+                        ) {
+                            Icon(Icons.Default.SkipNext, contentDescription = "Next channel", tint = Color.White, modifier = Modifier.size(28.dp))
+                        }
                     }
 
-                    // Bottom Bar
+                    // Bottom Bar + Live Guide Info
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))
+                                Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f)))
                             )
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                             .align(Alignment.BottomCenter)
                     ) {
                         if (currentProgram != null && playback.catchupTitle == null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Now: ${currentProgram.title}",
+                                    color = Color.White,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "${timeFmt.format(Date(currentProgram.startMs))}–${timeFmt.format(Date(currentProgram.endMs))}",
+                                    color = AccentCyan,
+                                    fontSize = 10.5.sp
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
                             LinearProgressIndicator(
                                 progress = { currentProgram.progressAt(System.currentTimeMillis()) },
                                 modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
                                 color = AccentCyan,
                                 trackColor = Color.White.copy(alpha = 0.25f)
                             )
+                            if (nextProgram != null) {
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    "Next (${timeFmt.format(Date(nextProgram.startMs))}): ${nextProgram.title}",
+                                    color = TextSecondary,
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Spacer(Modifier.height(6.dp))
                         }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -632,8 +903,221 @@ fun PlayerScreen(
                                 IconButton(onClick = { retryToken++ }) {
                                     Icon(Icons.Default.Refresh, contentDescription = "Reload", tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
+                                IconButton(onClick = { isMuted = !isMuted }) {
+                                    Icon(
+                                        if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                        contentDescription = "Mute",
+                                        tint = if (isMuted) AccentLive else Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                // Audio Track Selector
+                                Box {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color.White.copy(alpha = 0.14f))
+                                            .clickable { showAudioMenu = true }
+                                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.Audiotrack, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Audio", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                    }
+                                    DropdownMenu(
+                                        expanded = showAudioMenu,
+                                        onDismissRequest = { showAudioMenu = false },
+                                        modifier = Modifier.background(BgCard)
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    if (isMuted) "Unmute Audio" else "Mute Audio",
+                                                    color = if (isMuted) AccentCyan else TextPrimary
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    if (isMuted) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                                    contentDescription = null,
+                                                    tint = AccentCyan,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                isMuted = !isMuted
+                                                showAudioMenu = false
+                                            }
+                                        )
+                                        HorizontalDivider(color = BorderSubtle)
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    "Auto (Default)",
+                                                    color = if (selectedAudioId == null) AccentCyan else TextPrimary
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (selectedAudioId == null) {
+                                                    Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                                }
+                                            },
+                                            onClick = {
+                                                selectedAudioId = null
+                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                    .buildUpon()
+                                                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                                    .build()
+                                                showAudioMenu = false
+                                            }
+                                        )
+                                        if (audioTracks.isEmpty()) {
+                                            DropdownMenuItem(
+                                                enabled = false,
+                                                text = { Text("Single default audio stream", color = TextMuted, fontSize = 12.sp) },
+                                                onClick = {}
+                                            )
+                                        } else {
+                                            audioTracks.forEach { track ->
+                                                val chosen = selectedAudioId == track.id || (selectedAudioId == null && track.isSelected)
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            track.label,
+                                                            color = if (chosen) AccentCyan else TextPrimary
+                                                        )
+                                                    },
+                                                    trailingIcon = {
+                                                        if (chosen) {
+                                                            Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                                        }
+                                                    },
+                                                    onClick = {
+                                                        selectedAudioId = track.id
+                                                        isMuted = false
+                                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                            .buildUpon()
+                                                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                                            .setOverrideForType(
+                                                                TrackSelectionOverride(track.trackGroup, listOf(track.trackIndex))
+                                                            )
+                                                            .build()
+                                                        showAudioMenu = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Resolution / Quality Selector
+                                Box {
+                                    val resLabel = when {
+                                        selectedVideoId != null -> videoTracks.firstOrNull { it.id == selectedVideoId }?.let { "${it.height}p" } ?: "Auto"
+                                        activeVideoHeight > 0 -> "${activeVideoHeight}p"
+                                        else -> playback.quality.label
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color.White.copy(alpha = 0.14f))
+                                            .clickable { showResolutionMenu = true }
+                                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.HighQuality, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(resLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                    }
+                                    DropdownMenu(
+                                        expanded = showResolutionMenu,
+                                        onDismissRequest = { showResolutionMenu = false },
+                                        modifier = Modifier.background(BgCard)
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    "Auto (Adaptive)",
+                                                    color = if (selectedVideoId == null) AccentCyan else TextPrimary
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (selectedVideoId == null) {
+                                                    Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                                }
+                                            },
+                                            onClick = {
+                                                selectedVideoId = null
+                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                    .buildUpon()
+                                                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                                                    .build()
+                                                showResolutionMenu = false
+                                            }
+                                        )
+                                        if (videoTracks.isNotEmpty()) {
+                                            videoTracks.forEach { vt ->
+                                                val chosen = selectedVideoId == vt.id
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            vt.label,
+                                                            color = if (chosen) AccentCyan else TextPrimary
+                                                        )
+                                                    },
+                                                    trailingIcon = {
+                                                        if (chosen) {
+                                                            Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                                        }
+                                                    },
+                                                    onClick = {
+                                                        selectedVideoId = vt.id
+                                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                            .buildUpon()
+                                                            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                                                            .setOverrideForType(
+                                                                TrackSelectionOverride(vt.trackGroup, listOf(vt.trackIndex))
+                                                            )
+                                                            .build()
+                                                        showResolutionMenu = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        if (channel.isJioChannel) {
+                                            HorizontalDivider(color = BorderSubtle)
+                                            DropdownMenuItem(
+                                                enabled = false,
+                                                text = { Text("JioTV Server Stream", color = AccentIndigo, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                                onClick = {}
+                                            )
+                                            JioTvQuality.entries.forEach { q ->
+                                                val chosen = playback.quality == q
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(q.label, color = if (chosen) AccentCyan else TextPrimary)
+                                                    },
+                                                    trailingIcon = {
+                                                        if (chosen) {
+                                                            Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                                        }
+                                                    },
+                                                    onClick = {
+                                                        selectedVideoId = null
+                                                        showResolutionMenu = false
+                                                        onSwitchQuality(q)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Aspect ratio
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(14.dp))
@@ -645,18 +1129,18 @@ fun PlayerScreen(
                                                 AspectRatioMode.FILL -> AspectRatioMode.FIT
                                             }
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(aspectRatio.label, color = Color.White, fontSize = 11.sp)
+                                    Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(aspectRatio.label, color = Color.White, fontSize = 10.5.sp)
                                 }
-                                IconButton(onClick = { isLandscape = !isLandscape }) {
-                                    Icon(Icons.Default.ScreenRotation, contentDescription = "Rotate", tint = Color.White, modifier = Modifier.size(20.dp))
+                                IconButton(onClick = { isLandscape = !isLandscape }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Default.ScreenRotation, contentDescription = "Rotate", tint = Color.White, modifier = Modifier.size(19.dp))
                                 }
-                                IconButton(onClick = onEnterPip) {
-                                    Icon(Icons.Default.PictureInPictureAlt, contentDescription = "PiP", tint = Color.White, modifier = Modifier.size(20.dp))
+                                IconButton(onClick = onEnterPip, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Default.PictureInPictureAlt, contentDescription = "PiP", tint = Color.White, modifier = Modifier.size(19.dp))
                                 }
                             }
                         }
@@ -683,12 +1167,13 @@ fun PlayerScreen(
                         .padding(12.dp)
                 ) {
                     Text("Switch Channel", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("Tip: Swipe left/right on video", color = TextMuted, fontSize = 10.5.sp)
                     Spacer(Modifier.height(8.dp))
                     LazyColumn(
                         contentPadding = PaddingValues(vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(channels.take(120), key = { it.id }) { ch ->
+                        items(channels.take(150), key = { it.id }) { ch ->
                             val selected = ch.id == channel.id
                             Row(
                                 modifier = Modifier
@@ -731,10 +1216,17 @@ fun PlayerScreen(
     }
 }
 
+private fun formatLanguage(code: String?): String? {
+    if (code.isNullOrBlank() || code == "und") return null
+    return runCatching {
+        val locale = Locale.forLanguageTag(code)
+        locale.getDisplayLanguage(Locale.ENGLISH).replaceFirstChar { it.uppercase() }.takeIf { it.isNotBlank() }
+    }.getOrNull() ?: code.uppercase()
+}
+
 private fun buildClearKeyJson(rawKey: String): String {
     val trimmed = rawKey.trim()
     if (trimmed.startsWith("{")) return trimmed
-    // Support standard kid:key hex format
     val parts = trimmed.split(",")
     val keysJson = parts.mapNotNull { entry ->
         val pair = entry.split(":")
