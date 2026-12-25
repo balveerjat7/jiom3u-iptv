@@ -173,6 +173,8 @@ fun PlayerScreen(
     playback: ActivePlayback,
     channels: List<Channel>,
     drawerChannels: List<Channel>,
+    selectedLanguage: String,
+    onSelectLanguage: (String) -> Unit,
     currentProgram: EpgProgram?,
     nextProgram: EpgProgram?,
     nowPlayingLookup: (Channel) -> EpgProgram?,
@@ -1168,6 +1170,8 @@ fun PlayerScreen(
             CategoryChannelSwitcherDrawer(
                 channels = drawerChannels.ifEmpty { channels },
                 currentChannel = channel,
+                selectedLanguage = selectedLanguage,
+                onSelectLanguage = onSelectLanguage,
                 timeFmt = timeFmt,
                 nowPlayingLookup = nowPlayingLookup,
                 nextPlayingLookup = nextPlayingLookup,
@@ -1186,6 +1190,8 @@ fun PlayerScreen(
 private fun CategoryChannelSwitcherDrawer(
     channels: List<Channel>,
     currentChannel: Channel,
+    selectedLanguage: String,
+    onSelectLanguage: (String) -> Unit,
     timeFmt: SimpleDateFormat,
     nowPlayingLookup: (Channel) -> EpgProgram?,
     nextPlayingLookup: (Channel) -> EpgProgram?,
@@ -1193,9 +1199,18 @@ private fun CategoryChannelSwitcherDrawer(
     onDismiss: () -> Unit,
     onSelectChannel: (Channel) -> Unit
 ) {
-    val categories = remember(channels) {
-        val groups = channels.map { it.group }.filter { it.isNotBlank() }.distinct().sorted()
-        val hasFavs = channels.any { it.isFavorite }
+    val languages = remember(channels) {
+        val langs = channels.map { it.language }.filter { it.isNotBlank() }.distinct().sorted()
+        listOf("All") + langs
+    }
+    val effectiveLanguage = if (languages.any { it.equals(selectedLanguage, ignoreCase = true) }) selectedLanguage else "All"
+    val langFilteredChannels = remember(channels, effectiveLanguage) {
+        if (effectiveLanguage == "All") channels
+        else channels.filter { it.language.equals(effectiveLanguage, ignoreCase = true) }
+    }
+    val categories = remember(langFilteredChannels) {
+        val groups = langFilteredChannels.map { it.group }.filter { it.isNotBlank() }.distinct().sorted()
+        val hasFavs = langFilteredChannels.any { it.isFavorite }
         buildList {
             add("All")
             if (hasFavs) add("Favorites")
@@ -1206,12 +1221,21 @@ private fun CategoryChannelSwitcherDrawer(
         val idx = categories.indexOf(currentChannel.group)
         if (idx >= 0) idx else 0
     }
-    val pagerState = rememberPagerState(initialPage = initialPage) { categories.size }
+    val pagerState = rememberPagerState(initialPage = initialPage.coerceIn(0, (categories.size - 1).coerceAtLeast(0))) {
+        categories.size
+    }
     val chipListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    var showLangMenu by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pagerState.currentPage) {
-        chipListState.animateScrollToItem(pagerState.currentPage.coerceAtLeast(0))
+    LaunchedEffect(effectiveLanguage) {
+        val target = categories.indexOf(currentChannel.group).takeIf { it >= 0 } ?: 0
+        pagerState.scrollToPage(target.coerceIn(0, (categories.size - 1).coerceAtLeast(0)))
+    }
+
+    LaunchedEffect(pagerState.currentPage, categories.size) {
+        val safePage = pagerState.currentPage.coerceIn(0, (categories.size - 1).coerceAtLeast(0))
+        chipListState.animateScrollToItem(safePage)
     }
 
     Box(
@@ -1239,6 +1263,54 @@ private fun CategoryChannelSwitcherDrawer(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Switch Channel", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     Text("Swipe left/right for categories", color = TextMuted, fontSize = 10.5.sp)
+                }
+                if (languages.size > 1) {
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(AccentIndigo.copy(alpha = 0.2f))
+                                .border(1.dp, AccentIndigo.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .clickable { showLangMenu = true }
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                if (effectiveLanguage == "All") "All Lang" else effectiveLanguage,
+                                color = AccentIndigo,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showLangMenu,
+                            onDismissRequest = { showLangMenu = false },
+                            modifier = Modifier.background(BgCard)
+                        ) {
+                            languages.forEach { lang ->
+                                val chosen = lang.equals(effectiveLanguage, ignoreCase = true)
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (lang == "All") "All Languages" else lang,
+                                            color = if (chosen) AccentCyan else TextPrimary
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        if (chosen) {
+                                            Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                        }
+                                    },
+                                    onClick = {
+                                        showLangMenu = false
+                                        onSelectLanguage(lang)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary, modifier = Modifier.size(18.dp))
@@ -1272,12 +1344,12 @@ private fun CategoryChannelSwitcherDrawer(
                 state = pagerState,
                 modifier = Modifier.weight(1f).fillMaxWidth()
             ) { page ->
-                val catName = categories[page]
-                val pageChannels = remember(channels, catName) {
+                val catName = categories.getOrElse(page) { "All" }
+                val pageChannels = remember(langFilteredChannels, catName) {
                     when (catName) {
-                        "All" -> channels
-                        "Favorites" -> channels.filter { it.isFavorite }
-                        else -> channels.filter { it.group == catName }
+                        "All" -> langFilteredChannels
+                        "Favorites" -> langFilteredChannels.filter { it.isFavorite }
+                        else -> langFilteredChannels.filter { it.group == catName }
                     }
                 }
                 if (pageChannels.isEmpty()) {

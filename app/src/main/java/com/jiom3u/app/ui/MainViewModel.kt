@@ -51,6 +51,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedCategory = MutableStateFlow("All")
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
 
+    private val _selectedLanguage = MutableStateFlow("All")
+    val selectedLanguage: StateFlow<String> = _selectedLanguage.asStateFlow()
+
     private val _favoritesOnly = MutableStateFlow(false)
     val favoritesOnly: StateFlow<Boolean> = _favoritesOnly.asStateFlow()
 
@@ -89,23 +92,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val availableCategories: StateFlow<List<String>> = combine(
         visibleChannels,
-        settings
-    ) { list, s ->
-        val filtered = if (s.selectedPlaylistFilter == "ALL") list else list.filter { it.playlistId == s.selectedPlaylistFilter }
+        settings,
+        _selectedLanguage
+    ) { list, s, lang ->
+        val filtered = list.filter { ch ->
+            (s.selectedPlaylistFilter == "ALL" || ch.playlistId == s.selectedPlaylistFilter) &&
+                (lang == "All" || ch.language.equals(lang, ignoreCase = true))
+        }
         val cats = filtered.map { it.group }.filter { it.isNotBlank() }.distinct().sorted()
         listOf("All", "Favorites") + cats
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf("All", "Favorites"))
 
+    val availableLanguages: StateFlow<List<String>> = combine(
+        visibleChannels,
+        settings
+    ) { list, s ->
+        val filtered = if (s.selectedPlaylistFilter == "ALL") list else list.filter { it.playlistId == s.selectedPlaylistFilter }
+        val langs = filtered.map { it.language }.filter { it.isNotBlank() }.distinct().sorted()
+        listOf("All") + langs
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf("All"))
+
+    private val filterPair = combine(_selectedCategory, _selectedLanguage) { cat, lang -> cat to lang }
+
     val filteredChannels: StateFlow<List<Channel>> = combine(
         visibleChannels,
         settings,
-        _selectedCategory,
+        filterPair,
         _favoritesOnly,
         _searchQuery
-    ) { list, s, cat, favOnly, q ->
+    ) { list, s, (cat, lang), favOnly, q ->
         val trimmed = q.trim()
         list.filter { ch ->
             if (s.selectedPlaylistFilter != "ALL" && ch.playlistId != s.selectedPlaylistFilter) return@filter false
+            if (lang != "All" && !ch.language.equals(lang, ignoreCase = true)) return@filter false
             if (favOnly && !ch.isFavorite) return@filter false
             if (cat == "Favorites" && !ch.isFavorite) return@filter false
             if (cat != "All" && cat != "Favorites" && ch.group != cat) return@filter false
@@ -181,6 +200,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _selectedCategory.value = cat
     }
 
+    fun selectLanguage(lang: String) {
+        _selectedLanguage.value = lang
+    }
+
     fun toggleFavoritesOnly() {
         _favoritesOnly.value = !_favoritesOnly.value
     }
@@ -188,6 +211,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectPlaylistFilter(playlistId: String) {
         settingsStore.update { it.copy(selectedPlaylistFilter = playlistId) }
         _selectedCategory.value = "All"
+        _selectedLanguage.value = "All"
     }
 
     fun toggleGridView() {

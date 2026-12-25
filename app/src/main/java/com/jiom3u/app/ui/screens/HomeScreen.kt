@@ -90,6 +90,8 @@ fun HomeScreen(
     selectedPlaylistId: String,
     categories: List<String>,
     selectedCategory: String,
+    languages: List<String>,
+    selectedLanguage: String,
     searchQuery: String,
     preferGridView: Boolean,
     serverStatus: JioTvServerStatus,
@@ -99,6 +101,7 @@ fun HomeScreen(
     onSearchChange: (String) -> Unit,
     onSelectPlaylist: (String) -> Unit,
     onSelectCategory: (String) -> Unit,
+    onSelectLanguage: (String) -> Unit,
     onToggleGridView: () -> Unit,
     onPlayChannel: (Channel) -> Unit,
     onToggleFavorite: (Channel) -> Unit,
@@ -227,10 +230,10 @@ fun HomeScreen(
 
         // Category filter chips
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(categories, key = { it }) { cat ->
+            items(categories, key = { "cat_$it" }) { cat ->
                 FilterChip(
                     selected = selectedCategory == cat,
                     onClick = { onSelectCategory(cat) },
@@ -240,6 +243,31 @@ fun HomeScreen(
                         selectedLabelColor = AccentCyan
                     )
                 )
+            }
+        }
+
+        // Language filter chips
+        if (languages.size > 1) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(languages, key = { "lang_$it" }) { lang ->
+                    FilterChip(
+                        selected = selectedLanguage == lang,
+                        onClick = { onSelectLanguage(lang) },
+                        label = {
+                            Text(
+                                if (lang == "All") "All Languages" else lang,
+                                fontSize = 11.5.sp
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AccentIndigo.copy(alpha = 0.25f),
+                            selectedLabelColor = AccentIndigo
+                        )
+                    )
+                }
             }
         }
 

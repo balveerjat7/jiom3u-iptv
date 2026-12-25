@@ -82,6 +82,8 @@ class MainActivity : ComponentActivity() {
                 val hiddenChannels by viewModel.hiddenChannels.collectAsState()
                 val categories by viewModel.availableCategories.collectAsState()
                 val selectedCategory by viewModel.selectedCategory.collectAsState()
+                val languages by viewModel.availableLanguages.collectAsState()
+                val selectedLanguage by viewModel.selectedLanguage.collectAsState()
                 val searchQuery by viewModel.searchQuery.collectAsState()
                 val nowPlaying by viewModel.nowPlaying.collectAsState()
                 val nextPlaying by viewModel.nextPlaying.collectAsState()
@@ -115,6 +117,8 @@ class MainActivity : ComponentActivity() {
                             playback = pb,
                             channels = filteredChannels.ifEmpty { visibleChannels },
                             drawerChannels = visibleChannels,
+                            selectedLanguage = selectedLanguage,
+                            onSelectLanguage = { viewModel.selectLanguage(it) },
                             currentProgram = currentProg,
                             nextProgram = nextProg,
                             nowPlayingLookup = { ch -> viewModel.repository.getCurrentProgramFor(ch, nowPlaying) },
@@ -185,6 +189,8 @@ class MainActivity : ComponentActivity() {
                                     selectedPlaylistId = settings.selectedPlaylistFilter,
                                     categories = categories,
                                     selectedCategory = selectedCategory,
+                                    languages = languages,
+                                    selectedLanguage = selectedLanguage,
                                     searchQuery = searchQuery,
                                     preferGridView = settings.preferGridView,
                                     serverStatus = serverStatus,
@@ -194,6 +200,7 @@ class MainActivity : ComponentActivity() {
                                     onSearchChange = { viewModel.setSearchQuery(it) },
                                     onSelectPlaylist = { viewModel.selectPlaylistFilter(it) },
                                     onSelectCategory = { viewModel.selectCategory(it) },
+                                    onSelectLanguage = { viewModel.selectLanguage(it) },
                                     onToggleGridView = { viewModel.toggleGridView() },
                                     onPlayChannel = { viewModel.playChannel(it) },
                                     onToggleFavorite = { viewModel.toggleFavorite(it) },
