@@ -2,6 +2,7 @@ package com.jiom3u.app
 
 import android.Manifest
 import android.app.PictureInPictureParams
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -42,7 +43,9 @@ import com.jiom3u.app.ui.components.ChannelEditDialog
 import com.jiom3u.app.ui.components.EnterChannelPinDialog
 import com.jiom3u.app.ui.components.JioOtpLoginDialog
 import com.jiom3u.app.ui.components.SetPinDialog
+import com.jiom3u.app.ui.player.HomeMiniPlayer
 import com.jiom3u.app.ui.player.PlayerScreen
+import com.jiom3u.app.ui.player.rememberSharedPlayerState
 import com.jiom3u.app.ui.screens.EpgScreen
 import com.jiom3u.app.ui.screens.HomeScreen
 import com.jiom3u.app.ui.screens.PinLockScreen
@@ -90,6 +93,7 @@ class MainActivity : ComponentActivity() {
                 val nowPlaying by viewModel.nowPlaying.collectAsState()
                 val nextPlaying by viewModel.nextPlaying.collectAsState()
                 val activePlayback by viewModel.activePlayback.collectAsState()
+                val isPlayerFullscreen by viewModel.isPlayerFullscreen.collectAsState()
                 val previousChannel by viewModel.previousChannel.collectAsState()
                 val protectionUnlocked by viewModel.protectionUnlocked.collectAsState()
                 val isLocked by viewModel.isLocked.collectAsState()
@@ -102,11 +106,29 @@ class MainActivity : ComponentActivity() {
                 var pendingProtectedChannel by remember { mutableStateOf<Channel?>(null) }
                 var showSetPinDialog by remember { mutableStateOf(false) }
 
-                fun openChannelWithGuard(ch: Channel) {
+                // Keep ONE shared ExoPlayer alive across Home mini-player <-> Fullscreen PlayerScreen!
+                val sharedPlayerState = activePlayback?.let { pb ->
+                    rememberSharedPlayerState(
+                        context = this@MainActivity,
+                        playback = pb,
+                        customUserAgent = settings.customUserAgent,
+                        autoReconnect = settings.autoReconnect
+                    )
+                }
+
+                // Reset orientation to portrait when returning to Home / leaving fullscreen
+                LaunchedEffect(isPlayerFullscreen, activePlayback != null) {
+                    if (!isPlayerFullscreen) {
+                        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    }
+                }
+
+                fun openChannelWithGuard(ch: Channel, switchToHome: Boolean = false) {
                     val needsPin = ch.isProtected && settings.pinHash.isNotBlank() && !protectionUnlocked
                     if (needsPin) {
                         pendingProtectedChannel = ch
                     } else {
+                        if (switchToHome && !isPlayerFullscreen) selectedTab = 0
                         viewModel.playChannel(ch)
                     }
                 }
@@ -120,7 +142,7 @@ class MainActivity : ComponentActivity() {
                 when {
                     isLocked -> PinLockScreen(onVerify = { pin -> viewModel.unlockWithPin(pin) })
 
-                    activePlayback != null -> {
+                    activePlayback != null && sharedPlayerState != null && isPlayerFullscreen -> {
                         val pb = activePlayback!!
                         val currentProg = remember(pb.channel.id, nowPlaying) {
                             viewModel.repository.getCurrentProgramFor(pb.channel, nowPlaying)
@@ -130,6 +152,7 @@ class MainActivity : ComponentActivity() {
                         }
                         PlayerScreen(
                             playback = pb,
+                            playerState = sharedPlayerState,
                             channels = filteredChannels.ifEmpty { visibleChannels },
                             drawerChannels = visibleChannels,
                             previousChannel = previousChannel,
@@ -144,10 +167,11 @@ class MainActivity : ComponentActivity() {
                             onPlayCatchup = { ch, prog -> viewModel.playCatchup(ch, prog) },
                             onEditChannel = { editingChannel = it },
                             defaultAspectRatio = settings.defaultAspectRatio,
-                            autoReconnect = settings.autoReconnect,
-                            customUserAgent = settings.customUserAgent,
                             isInPipMode = inPip,
-                            onBack = { viewModel.closePlayer() },
+                            onMinimize = {
+                                selectedTab = 0
+                                viewModel.exitFullscreen()
+                            },
                             onSelectChannel = { openChannelWithGuard(it) },
                             onRecallLastChannel = { viewModel.recallLastChannel() },
                             onSwipeChannel = { delta -> viewModel.playAdjacentChannel(delta) },
@@ -226,7 +250,23 @@ class MainActivity : ComponentActivity() {
                                     onToggleFavorite = { viewModel.toggleFavorite(it) },
                                     onEditChannel = { editingChannel = it },
                                     onOpenJioLogin = { showJioLogin = true },
-                                    onOpenPlaylists = { selectedTab = 2 }
+                                    onOpenPlaylists = { selectedTab = 2 },
+                                    inlinePlayerSlot = if (activePlayback != null && sharedPlayerState != null) {
+                                        {
+                                            val pb = activePlayback!!
+                                            val curProg = remember(pb.channel.id, nowPlaying) {
+                                                viewModel.repository.getCurrentProgramFor(pb.channel, nowPlaying)
+                                            }
+                                            HomeMiniPlayer(
+                                                playback = pb,
+                                                playerState = sharedPlayerState,
+                                                currentProgram = curProg,
+                                                onExpand = { viewModel.enterFullscreen() },
+                                                onClose = { viewModel.closePlayer() },
+                                                onSwipeChannel = { delta -> viewModel.playAdjacentChannel(delta) }
+                                            )
+                                        }
+                                    } else null
                                 )
 
                                 1 -> EpgScreen(
@@ -234,8 +274,11 @@ class MainActivity : ComponentActivity() {
                                     nowPlayingLookup = { ch -> viewModel.repository.getCurrentProgramFor(ch, nowPlaying) },
                                     onSyncJioEpg = { viewModel.syncJioEpg() },
                                     onLoadSchedule = { ch, offset -> viewModel.loadScheduleFor(ch, offset) },
-                                    onPlayLive = { openChannelWithGuard(it) },
-                                    onPlayCatchup = { ch, prog -> viewModel.playCatchup(ch, prog) }
+                                    onPlayLive = { openChannelWithGuard(it, switchToHome = true) },
+                                    onPlayCatchup = { ch, prog ->
+                                        selectedTab = 0
+                                        viewModel.playCatchup(ch, prog)
+                                    }
                                 )
 
                                 2 -> PlaylistsScreen(

@@ -4,9 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
-import android.net.Uri
 import android.provider.Settings
-import android.util.Base64
+import android.view.OrientationEventListener
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -42,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -51,9 +51,9 @@ import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
@@ -84,7 +84,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -105,24 +104,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.TrackGroup
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
-import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
-import androidx.media3.exoplayer.drm.FrameworkMediaDrm
-import androidx.media3.exoplayer.drm.HttpMediaDrmCallback
-import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -143,11 +125,9 @@ import com.jiom3u.app.ui.theme.TextPrimary
 import com.jiom3u.app.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -158,35 +138,11 @@ private enum class DragMode {
     VOLUME
 }
 
-private data class AudioTrackOption(
-    val id: String,
-    val label: String,
-    val trackGroup: TrackGroup,
-    val trackIndex: Int,
-    val isSelected: Boolean
-)
-
-private data class SubtitleTrackOption(
-    val id: String,
-    val label: String,
-    val trackGroup: TrackGroup,
-    val trackIndex: Int,
-    val isSelected: Boolean
-)
-
-private data class VideoTrackOption(
-    val id: String,
-    val label: String,
-    val height: Int,
-    val trackGroup: TrackGroup,
-    val trackIndex: Int,
-    val isSelected: Boolean
-)
-
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
     playback: ActivePlayback,
+    playerState: SharedPlayerState,
     channels: List<Channel>,
     drawerChannels: List<Channel>,
     previousChannel: Channel?,
@@ -201,10 +157,8 @@ fun PlayerScreen(
     onPlayCatchup: (Channel, EpgProgram) -> Unit,
     onEditChannel: (Channel) -> Unit,
     defaultAspectRatio: AspectRatioMode,
-    autoReconnect: Boolean,
-    customUserAgent: String,
     isInPipMode: Boolean,
-    onBack: () -> Unit,
+    onMinimize: () -> Unit,
     onSelectChannel: (Channel) -> Unit,
     onRecallLastChannel: () -> Unit,
     onSwipeChannel: (Int) -> Channel?,
@@ -227,27 +181,12 @@ fun PlayerScreen(
     var showScheduleDialog by remember { mutableStateOf(false) }
     var schedulePrograms by remember(playback.channel.id) { mutableStateOf<List<EpgProgram>>(emptyList()) }
     var scheduleLoading by remember { mutableStateOf(false) }
-    var isBuffering by remember { mutableStateOf(true) }
-    var isPlaying by remember { mutableStateOf(true) }
-    var isMuted by remember { mutableStateOf(false) }
-    var errorText by remember { mutableStateOf<String?>(null) }
     var aspectRatio by remember { mutableStateOf(defaultAspectRatio) }
-    var isLandscape by remember { mutableStateOf(true) }
-    var retryToken by remember { mutableIntStateOf(0) }
-
-    // Track state
-    var audioTracks by remember(playback.channel.id) { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
-    var subtitleTracks by remember(playback.channel.id) { mutableStateOf<List<SubtitleTrackOption>>(emptyList()) }
-    var videoTracks by remember(playback.channel.id) { mutableStateOf<List<VideoTrackOption>>(emptyList()) }
-    var selectedAudioId by remember(playback.channel.id) { mutableStateOf<String?>(null) }
-    var selectedSubtitleId by remember(playback.channel.id) { mutableStateOf<String?>("OFF") }
-    var selectedVideoId by remember(playback.channel.id) { mutableStateOf<String?>(null) }
-    var activeVideoHeight by remember(playback.channel.id) { mutableIntStateOf(0) }
 
     // Swipe HUD state
     var hudLabel by remember { mutableStateOf<String?>(null) }
     var hudProgress by remember { mutableFloatStateOf(0f) }
-    var hudIcon by remember { mutableStateOf("volume") } // volume, brightness, channel
+    var hudIcon by remember { mutableStateOf("volume") }
     var channelSwipeToast by remember { mutableStateOf<String?>(null) }
 
     // Continuous float accumulators for smooth volume/brightness swipe
@@ -267,7 +206,6 @@ fun PlayerScreen(
     }
 
     val channel = playback.channel
-    val streamUrl = playback.overrideUrl ?: channel.streamUrl
 
     // Neighbor channel previews for swipe
     val currentIndex = remember(channel.id, channels) { channels.indexOfFirst { it.id == channel.id } }
@@ -278,24 +216,37 @@ fun PlayerScreen(
         if (channels.size > 1 && currentIndex >= 0) channels[(currentIndex - 1 + channels.size) % channels.size] else null
     }
 
-    // Immersive fullscreen & landscape orientation handling
-    DisposableEffect(isLandscape) {
-        activity?.requestedOrientation = if (isLandscape) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
+    // Enter immersive landscape when main player opens, restore system bars & portrait on minimize
+    DisposableEffect(Unit) {
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         activity?.window?.let { win ->
             val ctrl = WindowCompat.getInsetsController(win, win.decorView)
             ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             ctrl.hide(WindowInsetsCompat.Type.systemBars())
         }
-        onDispose { }
-    }
 
-    DisposableEffect(Unit) {
+        // Auto-return to Home inline player when phone is physically rotated upright to portrait
+        // (only after device has spent a moment in landscape so tapping Expand while upright doesn't bounce back)
+        var enteredAtMs = System.currentTimeMillis()
+        var sawLandscape = false
+        var minimized = false
+        val listener = object : OrientationEventListener(context) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN || minimized || isInPipMode) return
+                val isPhysicallyLandscape = orientation in 65..115 || orientation in 245..295
+                val isPhysicallyPortrait = orientation <= 25 || orientation >= 335
+                if (isPhysicallyLandscape) {
+                    sawLandscape = true
+                } else if (sawLandscape && isPhysicallyPortrait && System.currentTimeMillis() - enteredAtMs > 1200L) {
+                    minimized = true
+                    activity?.runOnUiThread { onMinimize() }
+                }
+            }
+        }
+        if (listener.canDetectOrientation()) listener.enable()
+
         onDispose {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            listener.disable()
             activity?.window?.let { win ->
                 val ctrl = WindowCompat.getInsetsController(win, win.decorView)
                 ctrl.show(WindowInsetsCompat.Type.systemBars())
@@ -303,7 +254,6 @@ fun PlayerScreen(
         }
     }
 
-    // Auto-hide controls
     LaunchedEffect(showControls, showChannelDrawer, showResolutionMenu, showAudioMenu, isLocked) {
         if (showControls && !showChannelDrawer && !showResolutionMenu && !showAudioMenu) {
             delay(4800)
@@ -311,7 +261,6 @@ fun PlayerScreen(
         }
     }
 
-    // Auto-clear swipe HUD
     LaunchedEffect(hudLabel, hudProgress) {
         if (hudLabel != null) {
             delay(1100)
@@ -332,211 +281,7 @@ fun PlayerScreen(
             showAudioMenu -> showAudioMenu = false
             showResolutionMenu -> showResolutionMenu = false
             isLocked -> showControls = true
-            else -> onBack()
-        }
-    }
-
-    val effectiveUserAgent = channel.userAgent.ifBlank { customUserAgent }
-        .ifBlank { "JioM3U-IPTV/1.1 (Android; Media3)" }
-
-    val okHttpClient = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
-    }
-
-    val exoPlayer = remember(channel.id) {
-        val headers = HashMap<String, String>()
-        if (channel.referer.isNotBlank()) headers["Referer"] = channel.referer
-        val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
-            .setUserAgent(effectiveUserAgent)
-            .setDefaultRequestProperties(headers)
-
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 60_000, 1_500, 3_000)
-            .build()
-
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-        if (channel.drmLicenseKey.isNotBlank()) {
-            val isClearKey = channel.drmLicenseType.contains("clearkey", ignoreCase = true)
-            val isWidevine = channel.drmLicenseType.contains("widevine", ignoreCase = true)
-            runCatching {
-                val drmManager = if (isClearKey) {
-                    val jsonBytes = buildClearKeyJson(channel.drmLicenseKey).toByteArray(Charsets.UTF_8)
-                    DefaultDrmSessionManager.Builder()
-                        .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
-                        .build(LocalMediaDrmCallback(jsonBytes))
-                } else if (isWidevine) {
-                    val httpCallback = HttpMediaDrmCallback(channel.drmLicenseKey, dataSourceFactory)
-                    headers.forEach { (k, v) -> httpCallback.setKeyRequestProperty(k, v) }
-                    DefaultDrmSessionManager.Builder()
-                        .setUuidAndExoMediaDrmProvider(C.WIDEVINE_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
-                        .build(httpCallback)
-                } else null
-                if (drmManager != null) {
-                    mediaSourceFactory.setDrmSessionManagerProvider { drmManager }
-                }
-            }
-        }
-
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(mediaSourceFactory)
-            .setLoadControl(loadControl)
-            .build()
-            .apply {
-                playWhenReady = true
-            }
-    }
-
-    LaunchedEffect(isMuted, exoPlayer) {
-        exoPlayer.volume = if (isMuted) 0f else 1f
-    }
-
-    LaunchedEffect(streamUrl, retryToken) {
-        errorText = null
-        isBuffering = true
-        val itemBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
-        val lower = streamUrl.lowercase()
-        when {
-            channel.manifestType.equals("mpd", ignoreCase = true) || lower.contains(".mpd") || lower.contains("/live/mpd/") ->
-                itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
-            lower.contains(".m3u8") || lower.contains("/live/") ->
-                itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
-            lower.contains(".ism") ->
-                itemBuilder.setMimeType(MimeTypes.APPLICATION_SS)
-        }
-        exoPlayer.setMediaItem(itemBuilder.build())
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
-    }
-
-    DisposableEffect(exoPlayer) {
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                isBuffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) {
-                    errorText = null
-                }
-            }
-
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
-            }
-
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                if (videoSize.height > 0) activeVideoHeight = videoSize.height
-            }
-
-            override fun onTracksChanged(tracks: Tracks) {
-                val parsedAudio = mutableListOf<AudioTrackOption>()
-                val parsedSubtitles = mutableListOf<SubtitleTrackOption>()
-                val parsedVideo = mutableListOf<VideoTrackOption>()
-                for (gIdx in tracks.groups.indices) {
-                    val group = tracks.groups[gIdx]
-                    when (group.type) {
-                        C.TRACK_TYPE_AUDIO -> {
-                            for (tIdx in 0 until group.length) {
-                                if (!group.isTrackSupported(tIdx)) continue
-                                val f = group.getTrackFormat(tIdx)
-                                val lang = formatLanguage(f.language)
-                                val chDesc = when (f.channelCount) {
-                                    1 -> "Mono"
-                                    2 -> "Stereo"
-                                    6 -> "5.1"
-                                    8 -> "7.1"
-                                    else -> if (f.channelCount > 0) "${f.channelCount}ch" else ""
-                                }
-                                val br = if (f.bitrate > 0) "${f.bitrate / 1000} kbps" else ""
-                                val titleParts = listOfNotNull(
-                                    f.label?.takeIf { it.isNotBlank() } ?: lang,
-                                    chDesc.takeIf { it.isNotBlank() },
-                                    br.takeIf { it.isNotBlank() }
-                                )
-                                val label = titleParts.joinToString(" • ").ifBlank { "Track ${parsedAudio.size + 1}" }
-                                parsedAudio.add(
-                                    AudioTrackOption(
-                                        id = "a_${gIdx}_$tIdx",
-                                        label = label,
-                                        trackGroup = group.mediaTrackGroup,
-                                        trackIndex = tIdx,
-                                        isSelected = group.isTrackSelected(tIdx)
-                                    )
-                                )
-                            }
-                        }
-
-                        C.TRACK_TYPE_TEXT -> {
-                            for (tIdx in 0 until group.length) {
-                                if (!group.isTrackSupported(tIdx)) continue
-                                val f = group.getTrackFormat(tIdx)
-                                val lang = formatLanguage(f.language)
-                                val label = f.label?.takeIf { it.isNotBlank() }
-                                    ?: lang
-                                    ?: "Subtitle ${parsedSubtitles.size + 1}"
-                                parsedSubtitles.add(
-                                    SubtitleTrackOption(
-                                        id = "s_${gIdx}_$tIdx",
-                                        label = label,
-                                        trackGroup = group.mediaTrackGroup,
-                                        trackIndex = tIdx,
-                                        isSelected = group.isTrackSelected(tIdx)
-                                    )
-                                )
-                            }
-                        }
-
-                        C.TRACK_TYPE_VIDEO -> {
-                            for (tIdx in 0 until group.length) {
-                                if (!group.isTrackSupported(tIdx)) continue
-                                val f = group.getTrackFormat(tIdx)
-                                if (f.height <= 0) continue
-                                val br = if (f.bitrate > 0) {
-                                    val mbps = f.bitrate / 1_000_000f
-                                    if (mbps >= 1f) String.format(Locale.US, "%.1f Mbps", mbps)
-                                    else "${f.bitrate / 1000} kbps"
-                                } else ""
-                                val label = if (br.isNotBlank()) "${f.height}p • $br" else "${f.height}p"
-                                parsedVideo.add(
-                                    VideoTrackOption(
-                                        id = "v_${gIdx}_$tIdx",
-                                        label = label,
-                                        height = f.height,
-                                        trackGroup = group.mediaTrackGroup,
-                                        trackIndex = tIdx,
-                                        isSelected = group.isTrackSelected(tIdx)
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-                audioTracks = parsedAudio
-                subtitleTracks = parsedSubtitles
-                videoTracks = parsedVideo
-                    .distinctBy { it.height }
-                    .sortedByDescending { it.height }
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                errorText = error.message ?: "Playback error (${error.errorCodeName})"
-                isBuffering = false
-            }
-        }
-        exoPlayer.addListener(listener)
-        onDispose {
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
-        }
-    }
-
-    // Auto-reconnect on transient error
-    LaunchedEffect(errorText, autoReconnect) {
-        if (errorText != null && autoReconnect) {
-            delay(3500)
-            if (errorText != null) retryToken++
+            else -> onMinimize()
         }
     }
 
@@ -572,15 +317,12 @@ fun PlayerScreen(
                         totalDx = 0f
                         totalDy = 0f
                         startX = offset.x
-                        // Snapshot fresh starting values once per gesture so float deltas never stall!
                         val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
                         volumeFloat = (curVol.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
                         lastAppliedVolStep = curVol
 
                         val winB = activity?.window?.attributes?.screenBrightness ?: -1f
-                        if (winB in 0f..1f) {
-                            brightnessFloat = winB.coerceIn(0.05f, 1f)
-                        }
+                        if (winB in 0f..1f) brightnessFloat = winB.coerceIn(0.05f, 1f)
                     },
                     onDrag = { change, dragAmount ->
                         totalDx += dragAmount.x
@@ -622,7 +364,7 @@ fun PlayerScreen(
                                 if (targetStep != lastAppliedVolStep) {
                                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
                                     lastAppliedVolStep = targetStep
-                                    isMuted = targetStep == 0
+                                    playerState.isMuted = targetStep == 0
                                 }
                                 hudIcon = "volume"
                                 hudProgress = volumeFloat
@@ -644,15 +386,11 @@ fun PlayerScreen(
                     onDragEnd = {
                         if (dragMode == DragMode.CHANNEL_SWIPE && abs(totalDx) > 100f) {
                             val switched = if (totalDx < 0) onSwipeChannel(+1) else onSwipeChannel(-1)
-                            if (switched != null) {
-                                channelSwipeToast = switched.name
-                            }
+                            if (switched != null) channelSwipeToast = switched.name
                         }
                         dragMode = DragMode.NONE
                     },
-                    onDragCancel = {
-                        dragMode = DragMode.NONE
-                    }
+                    onDragCancel = { dragMode = DragMode.NONE }
                 )
             }
     ) {
@@ -660,7 +398,7 @@ fun PlayerScreen(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     useController = false
-                    player = exoPlayer
+                    player = playerState.exoPlayer
                     layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -669,7 +407,9 @@ fun PlayerScreen(
                 }
             },
             update = { view ->
-                view.player = exoPlayer
+                if (view.player !== playerState.exoPlayer) {
+                    view.player = playerState.exoPlayer
+                }
                 view.resizeMode = when (aspectRatio) {
                     AspectRatioMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     AspectRatioMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
@@ -679,7 +419,7 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        if (isBuffering && errorText == null) {
+        if (playerState.isBuffering && playerState.errorText == null) {
             CircularProgressIndicator(
                 color = AccentCyan,
                 strokeWidth = 3.dp,
@@ -687,7 +427,7 @@ fun PlayerScreen(
             )
         }
 
-        if (errorText != null && !isInPipMode) {
+        if (playerState.errorText != null && !isInPipMode) {
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -699,13 +439,13 @@ fun PlayerScreen(
             ) {
                 Text("Stream Unavailable", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 Spacer(Modifier.height(4.dp))
-                Text(errorText!!.take(110), color = TextSecondary, fontSize = 12.sp)
+                Text(playerState.errorText!!.take(110), color = TextSecondary, fontSize = 12.sp)
                 Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
                         .background(AccentCyan)
-                        .clickable { retryToken++ }
+                        .clickable { playerState.retry() }
                         .padding(horizontal = 18.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -716,7 +456,6 @@ fun PlayerScreen(
             }
         }
 
-        // Brightness / Volume / Channel Swipe HUD
         if (hudLabel != null && !isInPipMode) {
             Row(
                 modifier = Modifier
@@ -753,7 +492,6 @@ fun PlayerScreen(
             }
         }
 
-        // Brief channel switched toast when swipe ends
         if (channelSwipeToast != null && hudLabel == null && !isInPipMode) {
             Box(
                 modifier = Modifier
@@ -768,7 +506,6 @@ fun PlayerScreen(
             }
         }
 
-        // Overlay Controls (hidden in PiP)
         AnimatedVisibility(
             visible = showControls && !isInPipMode,
             enter = fadeIn(),
@@ -794,15 +531,13 @@ fun PlayerScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.88f), Color.Transparent))
-                            )
+                            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.88f), Color.Transparent)))
                             .padding(horizontal = 10.dp, vertical = 10.dp)
                             .align(Alignment.TopCenter),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        IconButton(onClick = onMinimize) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Minimize to Home", tint = Color.White)
                         }
                         if (channel.logoUrl.isNotBlank()) {
                             AsyncImage(
@@ -865,7 +600,7 @@ fun PlayerScreen(
                                 }
                             }
                         ) {
-                            Icon(Icons.Default.EventNote, contentDescription = "Channel guide", tint = Color.White)
+                            Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = "Channel guide", tint = Color.White)
                         }
                         IconButton(onClick = { onEditChannel(channel) }) {
                             Icon(Icons.Default.Edit, contentDescription = "Channel settings", tint = Color.White)
@@ -882,7 +617,7 @@ fun PlayerScreen(
                         }
                     }
 
-                    // Center Prev / Play-Pause / Next controls
+                    // Center Prev / Play-Pause / Next
                     Row(
                         modifier = Modifier.align(Alignment.Center),
                         verticalAlignment = Alignment.CenterVertically,
@@ -890,24 +625,16 @@ fun PlayerScreen(
                     ) {
                         IconButton(
                             onClick = { onSwipeChannel(-1) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.5f))
+                            modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
                         ) {
                             Icon(Icons.Default.SkipPrevious, contentDescription = "Previous channel", tint = Color.White, modifier = Modifier.size(28.dp))
                         }
                         IconButton(
-                            onClick = {
-                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                            },
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.6f))
+                            onClick = { playerState.togglePlayPause() },
+                            modifier = Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
                         ) {
                             Icon(
-                                if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = "Play/Pause",
                                 tint = Color.White,
                                 modifier = Modifier.size(36.dp)
@@ -915,22 +642,17 @@ fun PlayerScreen(
                         }
                         IconButton(
                             onClick = { onSwipeChannel(+1) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.5f))
+                            modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
                         ) {
                             Icon(Icons.Default.SkipNext, contentDescription = "Next channel", tint = Color.White, modifier = Modifier.size(28.dp))
                         }
                     }
 
-                    // Bottom Bar + Live Guide Info
+                    // Bottom Bar + Live Guide
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f)))
-                            )
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                             .align(Alignment.BottomCenter)
                     ) {
@@ -985,21 +707,21 @@ fun PlayerScreen(
                                 IconButton(onClick = { isLocked = true }) {
                                     Icon(Icons.Default.LockOpen, contentDescription = "Lock", tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
-                                IconButton(onClick = { retryToken++ }) {
+                                IconButton(onClick = { playerState.retry() }) {
                                     Icon(Icons.Default.Refresh, contentDescription = "Reload", tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
-                                IconButton(onClick = { isMuted = !isMuted }) {
+                                IconButton(onClick = { playerState.toggleMute() }) {
                                     Icon(
-                                        if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                        if (playerState.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                                         contentDescription = "Mute",
-                                        tint = if (isMuted) AccentLive else Color.White,
+                                        tint = if (playerState.isMuted) AccentLive else Color.White,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
 
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                // Audio Track Selector
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                // Audio / Subtitles Selector
                                 Box {
                                     Row(
                                         modifier = Modifier
@@ -1012,7 +734,7 @@ fun PlayerScreen(
                                         Icon(Icons.Default.Audiotrack, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text(
-                                            if (subtitleTracks.isNotEmpty()) "Audio / CC" else "Audio",
+                                            if (playerState.subtitleTracks.isNotEmpty()) "Audio / CC" else "Audio",
                                             color = Color.White,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Medium
@@ -1024,135 +746,58 @@ fun PlayerScreen(
                                         modifier = Modifier.background(BgCard)
                                     ) {
                                         DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    if (isMuted) "Unmute Audio" else "Mute Audio",
-                                                    color = if (isMuted) AccentCyan else TextPrimary
-                                                )
-                                            },
+                                            text = { Text(if (playerState.isMuted) "Unmute Audio" else "Mute Audio", color = if (playerState.isMuted) AccentCyan else TextPrimary) },
                                             leadingIcon = {
                                                 Icon(
-                                                    if (isMuted) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                                    if (playerState.isMuted) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                                                     contentDescription = null,
                                                     tint = AccentCyan,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             },
-                                            onClick = {
-                                                isMuted = !isMuted
-                                                showAudioMenu = false
-                                            }
+                                            onClick = { playerState.toggleMute(); showAudioMenu = false }
                                         )
                                         HorizontalDivider(color = BorderSubtle)
                                         DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    "Auto (Default)",
-                                                    color = if (selectedAudioId == null) AccentCyan else TextPrimary
-                                                )
-                                            },
+                                            text = { Text("Auto (Default)", color = if (playerState.selectedAudioId == null) AccentCyan else TextPrimary) },
                                             trailingIcon = {
-                                                if (selectedAudioId == null) {
-                                                    Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
-                                                }
+                                                if (playerState.selectedAudioId == null) Icon(Icons.Default.Check, null, tint = AccentCyan, modifier = Modifier.size(16.dp))
                                             },
-                                            onClick = {
-                                                selectedAudioId = null
-                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                                    .buildUpon()
-                                                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                                                    .build()
-                                                showAudioMenu = false
-                                            }
+                                            onClick = { playerState.selectAudioAuto(); showAudioMenu = false }
                                         )
-                                        if (audioTracks.isEmpty()) {
-                                            DropdownMenuItem(
-                                                enabled = false,
-                                                text = { Text("Single default audio stream", color = TextMuted, fontSize = 12.sp) },
-                                                onClick = {}
-                                            )
+                                        if (playerState.audioTracks.isEmpty()) {
+                                            DropdownMenuItem(enabled = false, text = { Text("Single default audio stream", color = TextMuted, fontSize = 12.sp) }, onClick = {})
                                         } else {
-                                            audioTracks.forEach { track ->
-                                                val chosen = selectedAudioId == track.id || (selectedAudioId == null && track.isSelected)
+                                            playerState.audioTracks.forEach { track ->
+                                                val chosen = playerState.selectedAudioId == track.id || (playerState.selectedAudioId == null && track.isSelected)
                                                 DropdownMenuItem(
-                                                    text = {
-                                                        Text(
-                                                            track.label,
-                                                            color = if (chosen) AccentCyan else TextPrimary
-                                                        )
-                                                    },
-                                                    trailingIcon = {
-                                                        if (chosen) {
-                                                            Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
-                                                        }
-                                                    },
-                                                    onClick = {
-                                                        selectedAudioId = track.id
-                                                        isMuted = false
-                                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                                            .buildUpon()
-                                                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                                                            .setOverrideForType(
-                                                                TrackSelectionOverride(track.trackGroup, listOf(track.trackIndex))
-                                                            )
-                                                            .build()
-                                                        showAudioMenu = false
-                                                    }
+                                                    text = { Text(track.label, color = if (chosen) AccentCyan else TextPrimary) },
+                                                    trailingIcon = { if (chosen) Icon(Icons.Default.Check, null, tint = AccentCyan, modifier = Modifier.size(16.dp)) },
+                                                    onClick = { playerState.selectAudio(track); showAudioMenu = false }
                                                 )
                                             }
                                         }
-                                        if (subtitleTracks.isNotEmpty()) {
+                                        if (playerState.subtitleTracks.isNotEmpty()) {
                                             HorizontalDivider(color = BorderSubtle)
                                             DropdownMenuItem(
                                                 enabled = false,
-                                                leadingIcon = {
-                                                    Icon(Icons.Default.Subtitles, contentDescription = null, tint = AccentIndigo, modifier = Modifier.size(16.dp))
-                                                },
+                                                leadingIcon = { Icon(Icons.Default.Subtitles, null, tint = AccentIndigo, modifier = Modifier.size(16.dp)) },
                                                 text = { Text("Subtitles / CC", color = AccentIndigo, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                                                 onClick = {}
                                             )
                                             DropdownMenuItem(
-                                                text = {
-                                                    Text("Off", color = if (selectedSubtitleId == "OFF") AccentCyan else TextPrimary)
-                                                },
+                                                text = { Text("Off", color = if (playerState.selectedSubtitleId == "OFF") AccentCyan else TextPrimary) },
                                                 trailingIcon = {
-                                                    if (selectedSubtitleId == "OFF") {
-                                                        Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
-                                                    }
+                                                    if (playerState.selectedSubtitleId == "OFF") Icon(Icons.Default.Check, null, tint = AccentCyan, modifier = Modifier.size(16.dp))
                                                 },
-                                                onClick = {
-                                                    selectedSubtitleId = "OFF"
-                                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                                        .buildUpon()
-                                                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                                                        .build()
-                                                    showAudioMenu = false
-                                                }
+                                                onClick = { playerState.disableSubtitles(); showAudioMenu = false }
                                             )
-                                            subtitleTracks.forEach { st ->
-                                                val chosen = selectedSubtitleId == st.id
+                                            playerState.subtitleTracks.forEach { st ->
+                                                val chosen = playerState.selectedSubtitleId == st.id
                                                 DropdownMenuItem(
-                                                    text = {
-                                                        Text(st.label, color = if (chosen) AccentCyan else TextPrimary)
-                                                    },
-                                                    trailingIcon = {
-                                                        if (chosen) {
-                                                            Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
-                                                        }
-                                                    },
-                                                    onClick = {
-                                                        selectedSubtitleId = st.id
-                                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                                            .buildUpon()
-                                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                                                            .setOverrideForType(
-                                                                TrackSelectionOverride(st.trackGroup, listOf(st.trackIndex))
-                                                            )
-                                                            .build()
-                                                        showAudioMenu = false
-                                                    }
+                                                    text = { Text(st.label, color = if (chosen) AccentCyan else TextPrimary) },
+                                                    trailingIcon = { if (chosen) Icon(Icons.Default.Check, null, tint = AccentCyan, modifier = Modifier.size(16.dp)) },
+                                                    onClick = { playerState.selectSubtitle(st); showAudioMenu = false }
                                                 )
                                             }
                                         }
@@ -1162,8 +807,8 @@ fun PlayerScreen(
                                 // Resolution / Quality Selector
                                 Box {
                                     val resLabel = when {
-                                        selectedVideoId != null -> videoTracks.firstOrNull { it.id == selectedVideoId }?.let { "${it.height}p" } ?: "Auto"
-                                        activeVideoHeight > 0 -> "${activeVideoHeight}p"
+                                        playerState.selectedVideoId != null -> playerState.videoTracks.firstOrNull { it.id == playerState.selectedVideoId }?.let { "${it.height}p" } ?: "Auto"
+                                        playerState.activeVideoHeight > 0 -> "${playerState.activeVideoHeight}p"
                                         else -> playback.quality.label
                                     }
                                     Row(
@@ -1184,54 +829,17 @@ fun PlayerScreen(
                                         modifier = Modifier.background(BgCard)
                                     ) {
                                         DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    "Auto (Adaptive)",
-                                                    color = if (selectedVideoId == null) AccentCyan else TextPrimary
-                                                )
-                                            },
-                                            trailingIcon = {
-                                                if (selectedVideoId == null) {
-                                                    Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
-                                                }
-                                            },
-                                            onClick = {
-                                                selectedVideoId = null
-                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                                    .buildUpon()
-                                                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                                                    .build()
-                                                showResolutionMenu = false
-                                            }
+                                            text = { Text("Auto (Adaptive)", color = if (playerState.selectedVideoId == null) AccentCyan else TextPrimary) },
+                                            trailingIcon = { if (playerState.selectedVideoId == null) Icon(Icons.Default.Check, null, tint = AccentCyan, modifier = Modifier.size(16.dp)) },
+                                            onClick = { playerState.selectVideoAuto(); showResolutionMenu = false }
                                         )
-                                        if (videoTracks.isNotEmpty()) {
-                                            videoTracks.forEach { vt ->
-                                                val chosen = selectedVideoId == vt.id
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Text(
-                                                            vt.label,
-                                                            color = if (chosen) AccentCyan else TextPrimary
-                                                        )
-                                                    },
-                                                    trailingIcon = {
-                                                        if (chosen) {
-                                                            Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
-                                                        }
-                                                    },
-                                                    onClick = {
-                                                        selectedVideoId = vt.id
-                                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                                            .buildUpon()
-                                                            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                                                            .setOverrideForType(
-                                                                TrackSelectionOverride(vt.trackGroup, listOf(vt.trackIndex))
-                                                            )
-                                                            .build()
-                                                        showResolutionMenu = false
-                                                    }
-                                                )
-                                            }
+                                        playerState.videoTracks.forEach { vt ->
+                                            val chosen = playerState.selectedVideoId == vt.id
+                                            DropdownMenuItem(
+                                                text = { Text(vt.label, color = if (chosen) AccentCyan else TextPrimary) },
+                                                trailingIcon = { if (chosen) Icon(Icons.Default.Check, null, tint = AccentCyan, modifier = Modifier.size(16.dp)) },
+                                                onClick = { playerState.selectVideo(vt); showResolutionMenu = false }
+                                            )
                                         }
                                         if (channel.isJioChannel) {
                                             HorizontalDivider(color = BorderSubtle)
@@ -1243,26 +851,15 @@ fun PlayerScreen(
                                             JioTvQuality.entries.forEach { q ->
                                                 val chosen = playback.quality == q
                                                 DropdownMenuItem(
-                                                    text = {
-                                                        Text(q.label, color = if (chosen) AccentCyan else TextPrimary)
-                                                    },
-                                                    trailingIcon = {
-                                                        if (chosen) {
-                                                            Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
-                                                        }
-                                                    },
-                                                    onClick = {
-                                                        selectedVideoId = null
-                                                        showResolutionMenu = false
-                                                        onSwitchQuality(q)
-                                                    }
+                                                    text = { Text(q.label, color = if (chosen) AccentCyan else TextPrimary) },
+                                                    trailingIcon = { if (chosen) Icon(Icons.Default.Check, null, tint = AccentCyan, modifier = Modifier.size(16.dp)) },
+                                                    onClick = { playerState.selectedVideoId = null; showResolutionMenu = false; onSwitchQuality(q) }
                                                 )
                                             }
                                         }
                                     }
                                 }
 
-                                // Aspect ratio
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(14.dp))
@@ -1281,11 +878,14 @@ fun PlayerScreen(
                                     Spacer(Modifier.width(3.dp))
                                     Text(aspectRatio.label, color = Color.White, fontSize = 10.5.sp)
                                 }
-                                IconButton(onClick = { isLandscape = !isLandscape }, modifier = Modifier.size(34.dp)) {
-                                    Icon(Icons.Default.ScreenRotation, contentDescription = "Rotate", tint = Color.White, modifier = Modifier.size(19.dp))
+                                IconButton(onClick = onMinimize, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Default.ScreenRotation, contentDescription = "Portrait Home Player", tint = Color.White, modifier = Modifier.size(19.dp))
                                 }
                                 IconButton(onClick = onEnterPip, modifier = Modifier.size(34.dp)) {
                                     Icon(Icons.Default.PictureInPictureAlt, contentDescription = "PiP", tint = Color.White, modifier = Modifier.size(19.dp))
+                                }
+                                IconButton(onClick = onMinimize, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Default.FullscreenExit, contentDescription = "Shrink to Home", tint = AccentCyan, modifier = Modifier.size(22.dp))
                                 }
                             }
                         }
@@ -1294,7 +894,6 @@ fun PlayerScreen(
             }
         }
 
-        // Slide-over category-swipeable channel switcher drawer with live program guide
         if (showChannelDrawer && !isInPipMode) {
             CategoryChannelSwitcherDrawer(
                 channels = drawerChannels.ifEmpty { channels },
@@ -1434,21 +1033,9 @@ private fun CategoryChannelSwitcherDrawer(
                             languages.forEach { lang ->
                                 val chosen = lang.equals(effectiveLanguage, ignoreCase = true)
                                 DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (lang == "All") "All Languages" else lang,
-                                            color = if (chosen) AccentCyan else TextPrimary
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        if (chosen) {
-                                            Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
-                                        }
-                                    },
-                                    onClick = {
-                                        showLangMenu = false
-                                        onSelectLanguage(lang)
-                                    }
+                                    text = { Text(if (lang == "All") "All Languages" else lang, color = if (chosen) AccentCyan else TextPrimary) },
+                                    trailingIcon = { if (chosen) Icon(Icons.Default.Check, null, tint = AccentCyan, modifier = Modifier.size(16.dp)) },
+                                    onClick = { showLangMenu = false; onSelectLanguage(lang) }
                                 )
                             }
                         }
@@ -1460,7 +1047,6 @@ private fun CategoryChannelSwitcherDrawer(
                 }
             }
 
-            // Compact quick search inside Switch Channel drawer
             OutlinedTextField(
                 value = drawerSearch,
                 onValueChange = { drawerSearch = it },
@@ -1481,12 +1067,9 @@ private fun CategoryChannelSwitcherDrawer(
                     focusedBorderColor = AccentCyan,
                     unfocusedBorderColor = BorderSubtle
                 ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
             )
 
-            // Category chips synced with HorizontalPager
             LazyRow(
                 state = chipListState,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
@@ -1577,25 +1160,13 @@ private fun CategoryChannelSwitcherDrawer(
                                         Text(ch.group, color = TextMuted, fontSize = 10.sp, maxLines = 1)
                                     }
                                     if (ch.isProtected) {
-                                        Icon(
-                                            Icons.Default.Lock,
-                                            contentDescription = "Protected",
-                                            tint = AccentIndigo,
-                                            modifier = Modifier.size(13.dp)
-                                        )
+                                        Icon(Icons.Default.Lock, contentDescription = "Protected", tint = AccentIndigo, modifier = Modifier.size(13.dp))
                                         Spacer(Modifier.width(4.dp))
                                     }
                                     if (ch.isFavorite) {
-                                        Icon(
-                                            Icons.Default.Favorite,
-                                            contentDescription = null,
-                                            tint = AccentLive,
-                                            modifier = Modifier.size(14.dp)
-                                        )
+                                        Icon(Icons.Default.Favorite, contentDescription = null, tint = AccentLive, modifier = Modifier.size(14.dp))
                                     }
                                 }
-
-                                // Live program guide below channel inside Switch Channel drawer
                                 Spacer(Modifier.height(5.dp))
                                 if (nowProg != null) {
                                     Row(
@@ -1629,10 +1200,7 @@ private fun CategoryChannelSwitcherDrawer(
                                     Spacer(Modifier.height(3.dp))
                                     LinearProgressIndicator(
                                         progress = { nowProg.progressAt(System.currentTimeMillis()) },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(2.5.dp)
-                                            .clip(RoundedCornerShape(2.dp)),
+                                        modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),
                                         color = AccentCyan,
                                         trackColor = BgCard
                                     )
@@ -1660,35 +1228,4 @@ private fun CategoryChannelSwitcherDrawer(
             }
         }
     }
-}
-
-private fun formatLanguage(code: String?): String? {
-    if (code.isNullOrBlank() || code == "und") return null
-    return runCatching {
-        val locale = Locale.forLanguageTag(code)
-        locale.getDisplayLanguage(Locale.ENGLISH).replaceFirstChar { it.uppercase() }.takeIf { it.isNotBlank() }
-    }.getOrNull() ?: code.uppercase()
-}
-
-private fun buildClearKeyJson(rawKey: String): String {
-    val trimmed = rawKey.trim()
-    if (trimmed.startsWith("{")) return trimmed
-    val parts = trimmed.split(",")
-    val keysJson = parts.mapNotNull { entry ->
-        val pair = entry.split(":")
-        if (pair.size != 2) return@mapNotNull null
-        val kid = hexToBase64Url(pair[0].trim())
-        val key = hexToBase64Url(pair[1].trim())
-        """{"kty":"oct","k":"$key","kid":"$kid"}"""
-    }.joinToString(",")
-    return """{"keys":[$keysJson],"type":"temporary"}"""
-}
-
-private fun hexToBase64Url(hex: String): String {
-    val clean = hex.replace("-", "")
-    if (clean.length % 2 != 0) return clean
-    val bytes = ByteArray(clean.length / 2) { i ->
-        clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
-    }
-    return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
 }

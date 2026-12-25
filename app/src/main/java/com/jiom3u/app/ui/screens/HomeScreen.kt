@@ -107,7 +107,8 @@ fun HomeScreen(
     onToggleFavorite: (Channel) -> Unit,
     onEditChannel: (Channel) -> Unit,
     onOpenJioLogin: () -> Unit,
-    onOpenPlaylists: () -> Unit
+    onOpenPlaylists: () -> Unit,
+    inlinePlayerSlot: (@Composable () -> Unit)? = null
 ) {
     var searchExpanded by remember { mutableStateOf(false) }
     val timeFmt = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
@@ -171,6 +172,9 @@ fun HomeScreen(
                 )
             }
         }
+
+        // Docked inline mini-player right at top of Home page
+        inlinePlayerSlot?.invoke()
 
         if (searchExpanded) {
             OutlinedTextField(

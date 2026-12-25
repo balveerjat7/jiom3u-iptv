@@ -218,13 +218,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         settingsStore.update { it.copy(preferGridView = !it.preferGridView) }
     }
 
+    private val _isPlayerFullscreen = MutableStateFlow(false)
+    val isPlayerFullscreen: StateFlow<Boolean> = _isPlayerFullscreen.asStateFlow()
+
     private val _previousChannel = MutableStateFlow<Channel?>(null)
     val previousChannel: StateFlow<Channel?> = _previousChannel.asStateFlow()
 
     private val _protectionUnlocked = MutableStateFlow(false)
     val protectionUnlocked: StateFlow<Boolean> = _protectionUnlocked.asStateFlow()
 
-    fun playChannel(channel: Channel, quality: JioTvQuality = settingsStore.current.jioDefaultQuality) {
+    fun enterFullscreen() {
+        if (_activePlayback.value != null) {
+            _isPlayerFullscreen.value = true
+        }
+    }
+
+    fun exitFullscreen() {
+        _isPlayerFullscreen.value = false
+    }
+
+    fun playChannel(
+        channel: Channel,
+        quality: JioTvQuality = settingsStore.current.jioDefaultQuality,
+        forceFullscreen: Boolean? = null
+    ) {
         val prev = _activePlayback.value?.channel
         if (prev != null && prev.id != channel.id) {
             _previousChannel.value = prev
@@ -235,6 +252,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             channel.streamUrl
         }
         _activePlayback.value = ActivePlayback(channel = channel, overrideUrl = url, quality = quality)
+        if (forceFullscreen != null) {
+            _isPlayerFullscreen.value = forceFullscreen
+        }
         viewModelScope.launch {
             repository.markPlayed(channel)
             if (channel.isJioChannel) {
@@ -292,6 +312,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closePlayer() {
+        _isPlayerFullscreen.value = false
         _activePlayback.value = null
     }
 
