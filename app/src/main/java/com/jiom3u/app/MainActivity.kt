@@ -273,6 +273,12 @@ class MainActivity : ComponentActivity() {
 
                                 1 -> EpgScreen(
                                     channels = filteredChannels,
+                                    categories = categories,
+                                    selectedCategory = selectedCategory,
+                                    onSelectCategory = { viewModel.selectCategory(it) },
+                                    languages = languages,
+                                    selectedLanguage = selectedLanguage,
+                                    onSelectLanguage = { viewModel.selectLanguage(it) },
                                     upcomingEpg = upcomingEpg,
                                     isRefreshing = isBusy,
                                     upcomingLookup = { ch, map, now -> viewModel.repository.getUpcomingProgramsFor(ch, map, now) },

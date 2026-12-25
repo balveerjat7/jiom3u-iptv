@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,12 +24,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.jiom3u.app.model.Channel
 import com.jiom3u.app.model.EpgProgram
 import com.jiom3u.app.ui.theme.AccentCyan
+import com.jiom3u.app.ui.theme.AccentIndigo
 import com.jiom3u.app.ui.theme.AccentLive
 import com.jiom3u.app.ui.theme.BgCard
 import com.jiom3u.app.ui.theme.BgDeep
@@ -73,16 +79,22 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private const val HORIZON_HOURS = 48
+private const val HORIZON_HOURS = 36
 private const val DP_PER_MINUTE = 3.0f // 180.dp per hour
 private val CHANNEL_COL_WIDTH = 110.dp
 private val ROW_HEIGHT = 68.dp
 private val HEADER_HEIGHT = 38.dp
-private val JUMP_HOURS = listOf(0, 6, 12, 24, 36, 48)
+private val JUMP_HOURS = listOf(0, 6, 12, 18, 24, 36)
 
 @Composable
 fun EpgScreen(
     channels: List<Channel>,
+    categories: List<String>,
+    selectedCategory: String,
+    onSelectCategory: (String) -> Unit,
+    languages: List<String>,
+    selectedLanguage: String,
+    onSelectLanguage: (String) -> Unit,
     upcomingEpg: Map<String, List<EpgProgram>>,
     isRefreshing: Boolean = false,
     upcomingLookup: (Channel, Map<String, List<EpgProgram>>, Long) -> List<EpgProgram>,
@@ -115,12 +127,14 @@ fun EpgScreen(
     val fullDayFmt = remember { SimpleDateFormat("EEE, hh:mm a", Locale.getDefault()) }
 
     var selectedProgramPair by remember { mutableStateOf<Pair<Channel, EpgProgram>?>(null) }
+    var categoryMenuOpen by remember { mutableStateOf(false) }
+    var languageMenuOpen by remember { mutableStateOf(false) }
 
     val currentDayOfYear = remember(nowMs) {
         Calendar.getInstance().apply { timeInMillis = nowMs }.get(Calendar.DAY_OF_YEAR)
     }
 
-    // Build 30-minute ruler ticks starting strictly from NOW onwards across full 48h
+    // Build 30-minute ruler ticks starting strictly from NOW onwards across full 36h
     val ticks = remember(nowMs) {
         val list = mutableListOf<Triple<Long, String, Boolean>>()
         list.add(Triple(nowMs, "LIVE NOW", true))
@@ -147,6 +161,7 @@ fun EpgScreen(
     }
 
     val currentHourOffset = if (pxPerHour > 0f) (timelineScroll.value / pxPerHour).toInt() else 0
+    val hasActiveFilter = selectedCategory != "All" || selectedLanguage != "All"
 
     Column(
         modifier = Modifier
@@ -164,7 +179,7 @@ fun EpgScreen(
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("Live TV Guide", style = MaterialTheme.typography.headlineSmall)
-                Text("Next ${HORIZON_HOURS}h • Swipe right or tap jump chips • Channels pinned", style = MaterialTheme.typography.bodySmall)
+                Text("Next ${HORIZON_HOURS}h • ${channels.size} channels • Channels pinned", style = MaterialTheme.typography.bodySmall)
             }
             if (timelineScroll.value > 120) {
                 Text(
@@ -180,11 +195,152 @@ fun EpgScreen(
                 )
             }
             IconButton(onClick = { onRefreshGuide(channels) }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh 48h Guide", tint = AccentCyan)
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh 36h Guide", tint = AccentCyan)
             }
         }
 
-        // Quick 48h Time Jump Chips
+        // Category + Language Dropdown Filter Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Category Selector
+            Box(modifier = Modifier.weight(1f)) {
+                val catActive = selectedCategory != "All"
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (catActive) AccentCyan.copy(alpha = 0.16f) else BgCard)
+                        .border(1.dp, if (catActive) AccentCyan else BorderSubtle, RoundedCornerShape(12.dp))
+                        .clickable { categoryMenuOpen = true }
+                        .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (selectedCategory == "All") "Category: All" else selectedCategory,
+                        color = if (catActive) AccentCyan else TextPrimary,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (catActive) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        Icons.Default.ArrowDropDown,
+                        contentDescription = "Select Category",
+                        tint = if (catActive) AccentCyan else TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = categoryMenuOpen,
+                    onDismissRequest = { categoryMenuOpen = false },
+                    modifier = Modifier.background(BgCard).heightIn(max = 320.dp)
+                ) {
+                    categories.forEach { cat ->
+                        val isSel = cat == selectedCategory
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    cat,
+                                    color = if (isSel) AccentCyan else TextPrimary,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 13.sp
+                                )
+                            },
+                            onClick = {
+                                categoryMenuOpen = false
+                                onSelectCategory(cat)
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Language Selector
+            if (languages.size > 1) {
+                Box(modifier = Modifier.weight(1f)) {
+                    val langActive = selectedLanguage != "All"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (langActive) AccentIndigo.copy(alpha = 0.22f) else BgCard)
+                            .border(1.dp, if (langActive) AccentIndigo else BorderSubtle, RoundedCornerShape(12.dp))
+                            .clickable { languageMenuOpen = true }
+                            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (selectedLanguage == "All") "Language: All" else selectedLanguage,
+                            color = if (langActive) AccentIndigo else TextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (langActive) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            Icons.Default.ArrowDropDown,
+                            contentDescription = "Select Language",
+                            tint = if (langActive) AccentIndigo else TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = languageMenuOpen,
+                        onDismissRequest = { languageMenuOpen = false },
+                        modifier = Modifier.background(BgCard).heightIn(max = 320.dp)
+                    ) {
+                        languages.forEach { lang ->
+                            val isSel = lang == selectedLanguage
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (lang == "All") "All Languages" else lang,
+                                        color = if (isSel) AccentIndigo else TextPrimary,
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                        fontSize = 13.sp
+                                    )
+                                },
+                                onClick = {
+                                    languageMenuOpen = false
+                                    onSelectLanguage(lang)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (hasActiveFilter) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BgElevated)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                        .clickable {
+                            onSelectCategory("All")
+                            onSelectLanguage("All")
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Clear Filters",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+
+        // Quick 36h Time Jump Chips
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -197,12 +353,9 @@ fun EpgScreen(
                 val isSelected = when (hr) {
                     0 -> timelineScroll.value < (pxPerHour * 2f)
                     HORIZON_HOURS -> timelineScroll.maxValue > 0 && timelineScroll.value >= timelineScroll.maxValue - (pxPerHour * 2f)
-                    else -> currentHourOffset in (hr - 2)..(hr + 3)
+                    else -> currentHourOffset in (hr - 2)..(hr + 2)
                 }
-                val label = when (hr) {
-                    0 -> "Now"
-                    else -> "+${hr}h"
-                }
+                val label = if (hr == 0) "Now" else "+${hr}h"
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
@@ -313,7 +466,20 @@ fun EpgScreen(
         // Vertically scrolling channels with STICKY left logo/name column + SYNCED horizontal timeline
         if (channels.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No channels loaded yet.", color = TextMuted)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (hasActiveFilter) "No channels match this filter." else "No channels loaded yet.",
+                        color = TextMuted
+                    )
+                    if (hasActiveFilter) {
+                        TextButton(onClick = {
+                            onSelectCategory("All")
+                            onSelectLanguage("All")
+                        }) {
+                            Text("Reset Filters", color = AccentCyan, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
         } else {
             LazyColumn(
@@ -326,7 +492,7 @@ fun EpgScreen(
                         upcomingLookup(ch, upcomingEpg, nowMs)
                     }
                     val latestEndMs = programs.maxOfOrNull { it.endMs } ?: 0L
-                    val needsExtendedFetch = ch.isJioChannel && (programs.isEmpty() || latestEndMs < nowMs + 40L * 3600_000L)
+                    val needsExtendedFetch = ch.isJioChannel && (programs.isEmpty() || latestEndMs < nowMs + 34L * 3600_000L)
                     LaunchedEffect(ch.id, needsExtendedFetch) {
                         if (needsExtendedFetch) {
                             onPrefetchExtendedEpg(ch)
@@ -384,7 +550,7 @@ fun EpgScreen(
                                         contentAlignment = Alignment.CenterStart
                                     ) {
                                         Text(
-                                            if (ch.isJioChannel) "Loading 48h guide..." else "No guide data",
+                                            if (ch.isJioChannel) "Loading 36h guide..." else "No guide data",
                                             color = TextMuted,
                                             fontSize = 11.sp
                                         )

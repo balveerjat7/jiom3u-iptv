@@ -194,7 +194,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val now = System.currentTimeMillis()
         val existing = repository.getUpcomingProgramsFor(channel, upcomingEpg.value, now)
         val latestEnd = existing.maxOfOrNull { it.endMs } ?: 0L
-        if (!force && existing.isNotEmpty() && latestEnd >= now + 40L * 3600_000L) return
+        if (!force && existing.isNotEmpty() && latestEnd >= now + 34L * 3600_000L) return
         viewModelScope.launch {
             repository.prefetchJioChannelEpg(channel.jioChannelId, includeTomorrow = true, force = force)
         }
@@ -218,10 +218,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             _isBusy.value = false
             xmlRes.onSuccess { count ->
-                emitMessage("Guide refreshed ($count XML entries + 48h live schedule)")
+                emitMessage("Guide refreshed ($count XML entries + 36h live schedule)")
             }.onFailure {
                 if (jioTargets.isNotEmpty()) {
-                    emitMessage("Refreshed 48h live guide for ${jioTargets.size} channels")
+                    emitMessage("Refreshed 36h live guide for ${jioTargets.size} channels")
                 } else {
                     emitMessage("EPG not ready yet: ${it.message}")
                 }
