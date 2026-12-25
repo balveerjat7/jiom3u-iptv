@@ -272,19 +272,23 @@ fun AddXtreamDialog(
 @Composable
 fun ChannelEditDialog(
     channel: Channel,
+    hasPinSet: Boolean,
     onDismiss: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onSave: (name: String, group: String, hidden: Boolean) -> Unit,
+    onPinToTop: () -> Unit,
+    onRequestSetPin: () -> Unit,
+    onSave: (name: String, group: String, hidden: Boolean, isProtected: Boolean) -> Unit,
     onOpenCatchup: (() -> Unit)? = null
 ) {
     var name by remember { mutableStateOf(channel.name) }
     var group by remember { mutableStateOf(channel.group) }
     var hidden by remember { mutableStateOf(channel.isHidden) }
+    var isProtected by remember { mutableStateOf(channel.isProtected) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = BgCard,
-        title = { Text("Edit Channel", style = MaterialTheme.typography.titleMedium) },
+        title = { Text("Channel Settings", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -306,17 +310,42 @@ fun ChannelEditDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Protect with PIN", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                        if (!hasPinSet) {
+                            Text("Set a 4-digit PIN first", fontSize = 10.5.sp, color = TextMuted)
+                        }
+                    }
+                    Switch(
+                        checked = isProtected,
+                        onCheckedChange = { enable ->
+                            if (enable && !hasPinSet) {
+                                onRequestSetPin()
+                            } else {
+                                isProtected = enable
+                            }
+                        }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text("Hide channel", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                     Switch(checked = hidden, onCheckedChange = { hidden = it })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { onToggleFavorite(); onDismiss() }, modifier = Modifier.weight(1f)) {
-                        Text(if (channel.isFavorite) "Unfavorite" else "Favorite")
+                        Text(if (channel.isFavorite) "Unfav" else "Favorite", fontSize = 12.sp)
                     }
-                    if (onOpenCatchup != null && channel.isCatchupAvailable) {
-                        OutlinedButton(onClick = { onDismiss(); onOpenCatchup() }, modifier = Modifier.weight(1f)) {
-                            Text("Catch-up")
-                        }
+                    OutlinedButton(onClick = { onPinToTop(); onDismiss() }, modifier = Modifier.weight(1f)) {
+                        Text("Move Top", fontSize = 12.sp)
+                    }
+                }
+                if (onOpenCatchup != null && channel.isCatchupAvailable) {
+                    OutlinedButton(onClick = { onDismiss(); onOpenCatchup() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Open Catch-up Schedule")
                     }
                 }
             }
@@ -325,10 +354,70 @@ fun ChannelEditDialog(
             Button(
                 colors = ButtonDefaults.buttonColors(containerColor = AccentCyan),
                 onClick = {
-                    onSave(name.ifBlank { channel.originalName }, group.ifBlank { channel.originalGroup }, hidden)
+                    onSave(
+                        name.ifBlank { channel.originalName },
+                        group.ifBlank { channel.originalGroup },
+                        hidden,
+                        isProtected
+                    )
                     onDismiss()
                 }
             ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
+        }
+    )
+}
+
+@Composable
+fun EnterChannelPinDialog(
+    channelName: String,
+    onDismiss: () -> Unit,
+    onVerify: (String) -> Boolean,
+    onUnlocked: () -> Unit
+) {
+    var pin by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BgCard,
+        title = { Text("Protected Channel", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Enter 4-digit PIN to watch $channelName.", style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = {
+                        wrong = false
+                        pin = it.filter { c -> c.isDigit() }.take(4)
+                    },
+                    label = { Text("PIN") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (wrong) {
+                    Text("Incorrect PIN. Try again.", color = AccentLive, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = pin.length == 4,
+                colors = ButtonDefaults.buttonColors(containerColor = AccentCyan),
+                onClick = {
+                    if (onVerify(pin)) {
+                        onUnlocked()
+                        onDismiss()
+                    } else {
+                        wrong = true
+                        pin = ""
+                    }
+                }
+            ) { Text("Unlock") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }

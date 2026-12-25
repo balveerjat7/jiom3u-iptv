@@ -50,9 +50,12 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
@@ -60,8 +63,10 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -71,6 +76,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -124,6 +131,7 @@ import com.jiom3u.app.model.Channel
 import com.jiom3u.app.model.EpgProgram
 import com.jiom3u.app.model.JioTvQuality
 import com.jiom3u.app.ui.ActivePlayback
+import com.jiom3u.app.ui.components.CatchupScheduleDialog
 import com.jiom3u.app.ui.theme.AccentCyan
 import com.jiom3u.app.ui.theme.AccentIndigo
 import com.jiom3u.app.ui.theme.AccentLive
@@ -158,6 +166,14 @@ private data class AudioTrackOption(
     val isSelected: Boolean
 )
 
+private data class SubtitleTrackOption(
+    val id: String,
+    val label: String,
+    val trackGroup: TrackGroup,
+    val trackIndex: Int,
+    val isSelected: Boolean
+)
+
 private data class VideoTrackOption(
     val id: String,
     val label: String,
@@ -173,6 +189,7 @@ fun PlayerScreen(
     playback: ActivePlayback,
     channels: List<Channel>,
     drawerChannels: List<Channel>,
+    previousChannel: Channel?,
     selectedLanguage: String,
     onSelectLanguage: (String) -> Unit,
     currentProgram: EpgProgram?,
@@ -180,12 +197,16 @@ fun PlayerScreen(
     nowPlayingLookup: (Channel) -> EpgProgram?,
     nextPlayingLookup: (Channel) -> EpgProgram?,
     onPrefetchEpg: (Channel) -> Unit,
+    onLoadSchedule: suspend (Channel, Int) -> List<EpgProgram>,
+    onPlayCatchup: (Channel, EpgProgram) -> Unit,
+    onEditChannel: (Channel) -> Unit,
     defaultAspectRatio: AspectRatioMode,
     autoReconnect: Boolean,
     customUserAgent: String,
     isInPipMode: Boolean,
     onBack: () -> Unit,
     onSelectChannel: (Channel) -> Unit,
+    onRecallLastChannel: () -> Unit,
     onSwipeChannel: (Int) -> Channel?,
     onSwitchQuality: (JioTvQuality) -> Unit,
     onToggleFavorite: (Channel) -> Unit,
@@ -196,12 +217,16 @@ fun PlayerScreen(
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
     val timeFmt = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
+    val coroutineScope = rememberCoroutineScope()
 
     var showControls by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var showChannelDrawer by remember { mutableStateOf(false) }
     var showResolutionMenu by remember { mutableStateOf(false) }
     var showAudioMenu by remember { mutableStateOf(false) }
+    var showScheduleDialog by remember { mutableStateOf(false) }
+    var schedulePrograms by remember(playback.channel.id) { mutableStateOf<List<EpgProgram>>(emptyList()) }
+    var scheduleLoading by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
@@ -212,8 +237,10 @@ fun PlayerScreen(
 
     // Track state
     var audioTracks by remember(playback.channel.id) { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
+    var subtitleTracks by remember(playback.channel.id) { mutableStateOf<List<SubtitleTrackOption>>(emptyList()) }
     var videoTracks by remember(playback.channel.id) { mutableStateOf<List<VideoTrackOption>>(emptyList()) }
     var selectedAudioId by remember(playback.channel.id) { mutableStateOf<String?>(null) }
+    var selectedSubtitleId by remember(playback.channel.id) { mutableStateOf<String?>("OFF") }
     var selectedVideoId by remember(playback.channel.id) { mutableStateOf<String?>(null) }
     var activeVideoHeight by remember(playback.channel.id) { mutableIntStateOf(0) }
 
@@ -405,6 +432,7 @@ fun PlayerScreen(
 
             override fun onTracksChanged(tracks: Tracks) {
                 val parsedAudio = mutableListOf<AudioTrackOption>()
+                val parsedSubtitles = mutableListOf<SubtitleTrackOption>()
                 val parsedVideo = mutableListOf<VideoTrackOption>()
                 for (gIdx in tracks.groups.indices) {
                     val group = tracks.groups[gIdx]
@@ -440,6 +468,26 @@ fun PlayerScreen(
                             }
                         }
 
+                        C.TRACK_TYPE_TEXT -> {
+                            for (tIdx in 0 until group.length) {
+                                if (!group.isTrackSupported(tIdx)) continue
+                                val f = group.getTrackFormat(tIdx)
+                                val lang = formatLanguage(f.language)
+                                val label = f.label?.takeIf { it.isNotBlank() }
+                                    ?: lang
+                                    ?: "Subtitle ${parsedSubtitles.size + 1}"
+                                parsedSubtitles.add(
+                                    SubtitleTrackOption(
+                                        id = "s_${gIdx}_$tIdx",
+                                        label = label,
+                                        trackGroup = group.mediaTrackGroup,
+                                        trackIndex = tIdx,
+                                        isSelected = group.isTrackSelected(tIdx)
+                                    )
+                                )
+                            }
+                        }
+
                         C.TRACK_TYPE_VIDEO -> {
                             for (tIdx in 0 until group.length) {
                                 if (!group.isTrackSupported(tIdx)) continue
@@ -466,6 +514,7 @@ fun PlayerScreen(
                     }
                 }
                 audioTracks = parsedAudio
+                subtitleTracks = parsedSubtitles
                 videoTracks = parsedVideo
                     .distinctBy { it.height }
                     .sortedByDescending { it.height }
@@ -801,6 +850,26 @@ fun PlayerScreen(
                             }
                         }
 
+                        if (previousChannel != null) {
+                            IconButton(onClick = onRecallLastChannel) {
+                                Icon(Icons.Default.History, contentDescription = "Previous watched channel", tint = AccentCyan)
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                showScheduleDialog = true
+                                scheduleLoading = true
+                                coroutineScope.launch {
+                                    schedulePrograms = onLoadSchedule(channel, 0)
+                                    scheduleLoading = false
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.EventNote, contentDescription = "Channel guide", tint = Color.White)
+                        }
+                        IconButton(onClick = { onEditChannel(channel) }) {
+                            Icon(Icons.Default.Edit, contentDescription = "Channel settings", tint = Color.White)
+                        }
                         IconButton(onClick = { onToggleFavorite(channel) }) {
                             Icon(
                                 if (channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -942,7 +1011,12 @@ fun PlayerScreen(
                                     ) {
                                         Icon(Icons.Default.Audiotrack, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Audio", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            if (subtitleTracks.isNotEmpty()) "Audio / CC" else "Audio",
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
                                     }
                                     DropdownMenu(
                                         expanded = showAudioMenu,
@@ -1020,6 +1094,61 @@ fun PlayerScreen(
                                                             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                                                             .setOverrideForType(
                                                                 TrackSelectionOverride(track.trackGroup, listOf(track.trackIndex))
+                                                            )
+                                                            .build()
+                                                        showAudioMenu = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        if (subtitleTracks.isNotEmpty()) {
+                                            HorizontalDivider(color = BorderSubtle)
+                                            DropdownMenuItem(
+                                                enabled = false,
+                                                leadingIcon = {
+                                                    Icon(Icons.Default.Subtitles, contentDescription = null, tint = AccentIndigo, modifier = Modifier.size(16.dp))
+                                                },
+                                                text = { Text("Subtitles / CC", color = AccentIndigo, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                                onClick = {}
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text("Off", color = if (selectedSubtitleId == "OFF") AccentCyan else TextPrimary)
+                                                },
+                                                trailingIcon = {
+                                                    if (selectedSubtitleId == "OFF") {
+                                                        Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                                    }
+                                                },
+                                                onClick = {
+                                                    selectedSubtitleId = "OFF"
+                                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                        .buildUpon()
+                                                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                                        .build()
+                                                    showAudioMenu = false
+                                                }
+                                            )
+                                            subtitleTracks.forEach { st ->
+                                                val chosen = selectedSubtitleId == st.id
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(st.label, color = if (chosen) AccentCyan else TextPrimary)
+                                                    },
+                                                    trailingIcon = {
+                                                        if (chosen) {
+                                                            Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                                        }
+                                                    },
+                                                    onClick = {
+                                                        selectedSubtitleId = st.id
+                                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                            .buildUpon()
+                                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                                            .setOverrideForType(
+                                                                TrackSelectionOverride(st.trackGroup, listOf(st.trackIndex))
                                                             )
                                                             .build()
                                                         showAudioMenu = false
@@ -1183,6 +1312,16 @@ fun PlayerScreen(
                 }
             )
         }
+
+        if (showScheduleDialog && !isInPipMode) {
+            CatchupScheduleDialog(
+                channel = channel,
+                programs = schedulePrograms,
+                loading = scheduleLoading,
+                onDismiss = { showScheduleDialog = false },
+                onPlayCatchup = { prog -> onPlayCatchup(channel, prog) }
+            )
+        }
     }
 }
 
@@ -1199,14 +1338,18 @@ private fun CategoryChannelSwitcherDrawer(
     onDismiss: () -> Unit,
     onSelectChannel: (Channel) -> Unit
 ) {
+    var drawerSearch by remember { mutableStateOf("") }
     val languages = remember(channels) {
         val langs = channels.map { it.language }.filter { it.isNotBlank() }.distinct().sorted()
         listOf("All") + langs
     }
     val effectiveLanguage = if (languages.any { it.equals(selectedLanguage, ignoreCase = true) }) selectedLanguage else "All"
-    val langFilteredChannels = remember(channels, effectiveLanguage) {
-        if (effectiveLanguage == "All") channels
-        else channels.filter { it.language.equals(effectiveLanguage, ignoreCase = true) }
+    val langFilteredChannels = remember(channels, effectiveLanguage, drawerSearch) {
+        val q = drawerSearch.trim()
+        channels.filter { ch ->
+            (effectiveLanguage == "All" || ch.language.equals(effectiveLanguage, ignoreCase = true)) &&
+                (q.isBlank() || ch.name.contains(q, ignoreCase = true) || ch.group.contains(q, ignoreCase = true))
+        }
     }
     val categories = remember(langFilteredChannels) {
         val groups = langFilteredChannels.map { it.group }.filter { it.isNotBlank() }.distinct().sorted()
@@ -1317,10 +1460,36 @@ private fun CategoryChannelSwitcherDrawer(
                 }
             }
 
+            // Compact quick search inside Switch Channel drawer
+            OutlinedTextField(
+                value = drawerSearch,
+                onValueChange = { drawerSearch = it },
+                placeholder = { Text("Search channel...", fontSize = 11.5.sp) },
+                singleLine = true,
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextMuted, modifier = Modifier.size(16.dp)) },
+                trailingIcon = {
+                    if (drawerSearch.isNotEmpty()) {
+                        IconButton(onClick = { drawerSearch = "" }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear", tint = TextMuted, modifier = Modifier.size(15.dp))
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(10.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = BgElevated,
+                    unfocusedContainerColor = BgElevated,
+                    focusedBorderColor = AccentCyan,
+                    unfocusedBorderColor = BorderSubtle
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+
             // Category chips synced with HorizontalPager
             LazyRow(
                 state = chipListState,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(categories.size) { index ->
@@ -1406,6 +1575,15 @@ private fun CategoryChannelSwitcherDrawer(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(ch.group, color = TextMuted, fontSize = 10.sp, maxLines = 1)
+                                    }
+                                    if (ch.isProtected) {
+                                        Icon(
+                                            Icons.Default.Lock,
+                                            contentDescription = "Protected",
+                                            tint = AccentIndigo,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
                                     }
                                     if (ch.isFavorite) {
                                         Icon(

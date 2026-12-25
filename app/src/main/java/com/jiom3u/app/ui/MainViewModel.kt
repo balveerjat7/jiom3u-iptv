@@ -218,7 +218,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         settingsStore.update { it.copy(preferGridView = !it.preferGridView) }
     }
 
+    private val _previousChannel = MutableStateFlow<Channel?>(null)
+    val previousChannel: StateFlow<Channel?> = _previousChannel.asStateFlow()
+
+    private val _protectionUnlocked = MutableStateFlow(false)
+    val protectionUnlocked: StateFlow<Boolean> = _protectionUnlocked.asStateFlow()
+
     fun playChannel(channel: Channel, quality: JioTvQuality = settingsStore.current.jioDefaultQuality) {
+        val prev = _activePlayback.value?.channel
+        if (prev != null && prev.id != channel.id) {
+            _previousChannel.value = prev
+        }
         val url = if (channel.isJioChannel && channel.drmLicenseKey.isBlank()) {
             repository.buildJioLiveUrl(settingsStore.effectiveJioBaseUrl(), channel.jioChannelId, quality)
         } else {
@@ -231,6 +241,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repository.prefetchJioChannelEpg(channel.jioChannelId)
             }
         }
+    }
+
+    fun recallLastChannel(): Channel? {
+        val prev = _previousChannel.value ?: return null
+        playChannel(prev)
+        return prev
     }
 
     fun playAdjacentChannel(delta: Int): Channel? {
@@ -399,10 +415,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.toggleFavorite(channel) }
     }
 
-    fun saveChannelEdit(channel: Channel, name: String, group: String, hidden: Boolean) {
+    fun saveChannelEdit(channel: Channel, name: String, group: String, hidden: Boolean, isProtected: Boolean = channel.isProtected) {
         viewModelScope.launch {
-            repository.updateChannelCustom(channel, name, group, hidden)
+            repository.updateChannelCustom(channel, name, group, hidden, isProtected)
             emitMessage("Channel updated")
+        }
+    }
+
+    fun pinChannelToTop(channel: Channel) {
+        viewModelScope.launch {
+            repository.pinChannelToTop(channel)
+            emitMessage("${channel.name} pinned to top")
         }
     }
 
@@ -426,8 +449,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun unlockWithPin(pin: String): Boolean {
         val ok = settingsStore.verifyPin(pin)
-        if (ok) _isLocked.value = false
+        if (ok) {
+            _isLocked.value = false
+            _protectionUnlocked.value = true
+        }
         return ok
+    }
+
+    fun unlockProtectionWithPin(pin: String): Boolean {
+        val ok = settingsStore.verifyPin(pin)
+        if (ok) _protectionUnlocked.value = true
+        return ok
+    }
+
+    fun lockProtection() {
+        _protectionUnlocked.value = false
+        emitMessage("Protected channels locked")
     }
 
     fun setPin(pin: String) {

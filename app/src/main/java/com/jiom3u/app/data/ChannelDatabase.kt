@@ -15,6 +15,7 @@ data class ChannelEdit(
     val customGroup: String? = null,
     val isFavorite: Boolean = false,
     val isHidden: Boolean = false,
+    val isProtected: Boolean = false,
     val customSortOrder: Int? = null,
     val lastPlayedAt: Long = 0L
 )
@@ -86,7 +87,8 @@ class ChannelDatabase(context: Context) :
                 is_favorite INTEGER NOT NULL DEFAULT 0,
                 is_hidden INTEGER NOT NULL DEFAULT 0,
                 custom_sort INTEGER,
-                last_played_at INTEGER NOT NULL DEFAULT 0
+                last_played_at INTEGER NOT NULL DEFAULT 0,
+                is_protected INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -110,7 +112,11 @@ class ChannelDatabase(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // v1 initial schema
+        if (oldVersion < 2) {
+            runCatching {
+                db.execSQL("ALTER TABLE channel_edits ADD COLUMN is_protected INTEGER NOT NULL DEFAULT 0")
+            }
+        }
     }
 
     fun getPlaylists(): List<Playlist> {
@@ -263,6 +269,7 @@ class ChannelDatabase(context: Context) :
                         referer = c.getString(21),
                         isFavorite = edit?.isFavorite ?: false,
                         isHidden = edit?.isHidden ?: false,
+                        isProtected = edit?.isProtected ?: false,
                         sortOrder = edit?.customSortOrder ?: c.getInt(22),
                         lastPlayedAt = edit?.lastPlayedAt ?: 0L
                     )
@@ -274,7 +281,10 @@ class ChannelDatabase(context: Context) :
 
     private fun getAllEdits(): Map<String, ChannelEdit> {
         val map = HashMap<String, ChannelEdit>()
-        readableDatabase.rawQuery("SELECT * FROM channel_edits", null).use { c ->
+        readableDatabase.rawQuery(
+            "SELECT channel_id, custom_name, custom_grp, is_favorite, is_hidden, custom_sort, last_played_at, is_protected FROM channel_edits",
+            null
+        ).use { c ->
             while (c.moveToNext()) {
                 val id = c.getString(0)
                 map[id] = ChannelEdit(
@@ -283,6 +293,7 @@ class ChannelDatabase(context: Context) :
                     customGroup = c.getString(2),
                     isFavorite = c.getInt(3) != 0,
                     isHidden = c.getInt(4) != 0,
+                    isProtected = c.getInt(7) != 0,
                     customSortOrder = if (c.isNull(5)) null else c.getInt(5),
                     lastPlayedAt = c.getLong(6)
                 )
@@ -292,7 +303,10 @@ class ChannelDatabase(context: Context) :
     }
 
     fun getEdit(channelId: String): ChannelEdit {
-        readableDatabase.rawQuery("SELECT * FROM channel_edits WHERE channel_id = ?", arrayOf(channelId)).use { c ->
+        readableDatabase.rawQuery(
+            "SELECT channel_id, custom_name, custom_grp, is_favorite, is_hidden, custom_sort, last_played_at, is_protected FROM channel_edits WHERE channel_id = ?",
+            arrayOf(channelId)
+        ).use { c ->
             if (c.moveToFirst()) {
                 return ChannelEdit(
                     channelId = channelId,
@@ -300,6 +314,7 @@ class ChannelDatabase(context: Context) :
                     customGroup = c.getString(2),
                     isFavorite = c.getInt(3) != 0,
                     isHidden = c.getInt(4) != 0,
+                    isProtected = c.getInt(7) != 0,
                     customSortOrder = if (c.isNull(5)) null else c.getInt(5),
                     lastPlayedAt = c.getLong(6)
                 )
@@ -315,10 +330,18 @@ class ChannelDatabase(context: Context) :
             put("custom_grp", edit.customGroup)
             put("is_favorite", if (edit.isFavorite) 1 else 0)
             put("is_hidden", if (edit.isHidden) 1 else 0)
+            put("is_protected", if (edit.isProtected) 1 else 0)
             if (edit.customSortOrder != null) put("custom_sort", edit.customSortOrder) else putNull("custom_sort")
             put("last_played_at", edit.lastPlayedAt)
         }
         writableDatabase.insertWithOnConflict("channel_edits", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getMinCustomSortOrder(): Int {
+        readableDatabase.rawQuery("SELECT MIN(custom_sort) FROM channel_edits", null).use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) return c.getInt(0)
+        }
+        return 0
     }
 
     fun clearAllEdits() {
@@ -491,6 +514,6 @@ class ChannelDatabase(context: Context) :
     }
 
     companion object {
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
     }
 }

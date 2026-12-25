@@ -366,18 +366,31 @@ class PlaylistRepository(
         refreshFlows()
     }
 
-    suspend fun updateChannelCustom(channel: Channel, newName: String, newGroup: String, isHidden: Boolean) =
-        withContext(Dispatchers.IO) {
-            val edit = db.getEdit(channel.id)
-            db.saveEdit(
-                edit.copy(
-                    customName = newName.trim().takeIf { it != channel.originalName },
-                    customGroup = newGroup.trim().takeIf { it != channel.originalGroup },
-                    isHidden = isHidden
-                )
+    suspend fun updateChannelCustom(
+        channel: Channel,
+        newName: String,
+        newGroup: String,
+        isHidden: Boolean,
+        isProtected: Boolean = channel.isProtected
+    ) = withContext(Dispatchers.IO) {
+        val edit = db.getEdit(channel.id)
+        db.saveEdit(
+            edit.copy(
+                customName = newName.trim().takeIf { it != channel.originalName },
+                customGroup = newGroup.trim().takeIf { it != channel.originalGroup },
+                isHidden = isHidden,
+                isProtected = isProtected
             )
-            refreshFlows()
-        }
+        )
+        refreshFlows()
+    }
+
+    suspend fun pinChannelToTop(channel: Channel) = withContext(Dispatchers.IO) {
+        val edit = db.getEdit(channel.id)
+        val nextSort = db.getMinCustomSortOrder() - 1
+        db.saveEdit(edit.copy(customSortOrder = nextSort))
+        refreshFlows()
+    }
 
     suspend fun setChannelHidden(channel: Channel, hidden: Boolean) = withContext(Dispatchers.IO) {
         val edit = db.getEdit(channel.id)

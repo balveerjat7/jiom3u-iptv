@@ -39,7 +39,9 @@ import androidx.core.content.ContextCompat
 import com.jiom3u.app.model.Channel
 import com.jiom3u.app.ui.MainViewModel
 import com.jiom3u.app.ui.components.ChannelEditDialog
+import com.jiom3u.app.ui.components.EnterChannelPinDialog
 import com.jiom3u.app.ui.components.JioOtpLoginDialog
+import com.jiom3u.app.ui.components.SetPinDialog
 import com.jiom3u.app.ui.player.PlayerScreen
 import com.jiom3u.app.ui.screens.EpgScreen
 import com.jiom3u.app.ui.screens.HomeScreen
@@ -88,6 +90,8 @@ class MainActivity : ComponentActivity() {
                 val nowPlaying by viewModel.nowPlaying.collectAsState()
                 val nextPlaying by viewModel.nextPlaying.collectAsState()
                 val activePlayback by viewModel.activePlayback.collectAsState()
+                val previousChannel by viewModel.previousChannel.collectAsState()
+                val protectionUnlocked by viewModel.protectionUnlocked.collectAsState()
                 val isLocked by viewModel.isLocked.collectAsState()
                 val inPip by isInPipModeState
 
@@ -95,6 +99,17 @@ class MainActivity : ComponentActivity() {
                 var selectedTab by remember { mutableIntStateOf(0) }
                 var showJioLogin by remember { mutableStateOf(false) }
                 var editingChannel by remember { mutableStateOf<Channel?>(null) }
+                var pendingProtectedChannel by remember { mutableStateOf<Channel?>(null) }
+                var showSetPinDialog by remember { mutableStateOf(false) }
+
+                fun openChannelWithGuard(ch: Channel) {
+                    val needsPin = ch.isProtected && settings.pinHash.isNotBlank() && !protectionUnlocked
+                    if (needsPin) {
+                        pendingProtectedChannel = ch
+                    } else {
+                        viewModel.playChannel(ch)
+                    }
+                }
 
                 LaunchedEffect(Unit) {
                     viewModel.messages.collect { msg ->
@@ -117,6 +132,7 @@ class MainActivity : ComponentActivity() {
                             playback = pb,
                             channels = filteredChannels.ifEmpty { visibleChannels },
                             drawerChannels = visibleChannels,
+                            previousChannel = previousChannel,
                             selectedLanguage = selectedLanguage,
                             onSelectLanguage = { viewModel.selectLanguage(it) },
                             currentProgram = currentProg,
@@ -124,12 +140,16 @@ class MainActivity : ComponentActivity() {
                             nowPlayingLookup = { ch -> viewModel.repository.getCurrentProgramFor(ch, nowPlaying) },
                             nextPlayingLookup = { ch -> viewModel.repository.getNextProgramFor(ch, nextPlaying) },
                             onPrefetchEpg = { ch -> viewModel.prefetchEpgFor(ch) },
+                            onLoadSchedule = { ch, offset -> viewModel.loadScheduleFor(ch, offset) },
+                            onPlayCatchup = { ch, prog -> viewModel.playCatchup(ch, prog) },
+                            onEditChannel = { editingChannel = it },
                             defaultAspectRatio = settings.defaultAspectRatio,
                             autoReconnect = settings.autoReconnect,
                             customUserAgent = settings.customUserAgent,
                             isInPipMode = inPip,
                             onBack = { viewModel.closePlayer() },
-                            onSelectChannel = { viewModel.playChannel(it) },
+                            onSelectChannel = { openChannelWithGuard(it) },
+                            onRecallLastChannel = { viewModel.recallLastChannel() },
                             onSwipeChannel = { delta -> viewModel.playAdjacentChannel(delta) },
                             onSwitchQuality = { viewModel.switchQuality(it) },
                             onToggleFavorite = { viewModel.toggleFavorite(it) },
@@ -202,7 +222,7 @@ class MainActivity : ComponentActivity() {
                                     onSelectCategory = { viewModel.selectCategory(it) },
                                     onSelectLanguage = { viewModel.selectLanguage(it) },
                                     onToggleGridView = { viewModel.toggleGridView() },
-                                    onPlayChannel = { viewModel.playChannel(it) },
+                                    onPlayChannel = { openChannelWithGuard(it) },
                                     onToggleFavorite = { viewModel.toggleFavorite(it) },
                                     onEditChannel = { editingChannel = it },
                                     onOpenJioLogin = { showJioLogin = true },
@@ -214,7 +234,7 @@ class MainActivity : ComponentActivity() {
                                     nowPlayingLookup = { ch -> viewModel.repository.getCurrentProgramFor(ch, nowPlaying) },
                                     onSyncJioEpg = { viewModel.syncJioEpg() },
                                     onLoadSchedule = { ch, offset -> viewModel.loadScheduleFor(ch, offset) },
-                                    onPlayLive = { viewModel.playChannel(it) },
+                                    onPlayLive = { openChannelWithGuard(it) },
                                     onPlayCatchup = { ch, prog -> viewModel.playCatchup(ch, prog) }
                                 )
 
@@ -262,10 +282,34 @@ class MainActivity : ComponentActivity() {
                 editingChannel?.let { ch ->
                     ChannelEditDialog(
                         channel = ch,
+                        hasPinSet = settings.pinHash.isNotBlank(),
                         onDismiss = { editingChannel = null },
                         onToggleFavorite = { viewModel.toggleFavorite(ch) },
-                        onSave = { name, group, hidden -> viewModel.saveChannelEdit(ch, name, group, hidden) },
-                        onOpenCatchup = { selectedTab = 1 }
+                        onPinToTop = { viewModel.pinChannelToTop(ch) },
+                        onRequestSetPin = { showSetPinDialog = true },
+                        onSave = { name, group, hidden, isProtected ->
+                            viewModel.saveChannelEdit(ch, name, group, hidden, isProtected)
+                        },
+                        onOpenCatchup = {
+                            viewModel.closePlayer()
+                            selectedTab = 1
+                        }
+                    )
+                }
+
+                pendingProtectedChannel?.let { ch ->
+                    EnterChannelPinDialog(
+                        channelName = ch.name,
+                        onDismiss = { pendingProtectedChannel = null },
+                        onVerify = { pin -> viewModel.unlockProtectionWithPin(pin) },
+                        onUnlocked = { viewModel.playChannel(ch) }
+                    )
+                }
+
+                if (showSetPinDialog) {
+                    SetPinDialog(
+                        onDismiss = { showSetPinDialog = false },
+                        onSavePin = { pin -> viewModel.setPin(pin) }
                     )
                 }
             }

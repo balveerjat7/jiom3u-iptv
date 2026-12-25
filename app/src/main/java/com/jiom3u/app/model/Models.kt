@@ -66,6 +66,7 @@ data class Channel(
     val referer: String = "",
     val isFavorite: Boolean = false,
     val isHidden: Boolean = false,
+    val isProtected: Boolean = false,
     val sortOrder: Int = 0,
     val lastPlayedAt: Long = 0L
 )

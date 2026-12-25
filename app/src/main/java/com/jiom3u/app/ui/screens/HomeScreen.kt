@@ -527,6 +527,7 @@ private fun ChannelListRow(
                     if (channel.isHd) MiniBadge("HD", AccentCyan)
                     if (channel.isJioChannel) MiniBadge("JIO", AccentIndigo)
                     if (channel.isCatchupAvailable) MiniBadge("7D", AccentGreen)
+                    if (channel.isProtected) MiniBadge("LOCK", AccentAmber)
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
