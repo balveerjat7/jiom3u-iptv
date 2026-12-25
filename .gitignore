@@ -1,0 +1,9 @@
+*.jks
+keystore.properties
+local.properties
+.gradle/
+build/
+app/build/
+.idea/
+*.iml
+app/src/main/jniLibs/*/libjiotv_go.so

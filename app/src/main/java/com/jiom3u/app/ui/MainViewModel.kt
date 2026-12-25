@@ -1,0 +1,391 @@
+package com.jiom3u.app.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.jiom3u.app.JioM3UApp
+import com.jiom3u.app.model.AppSettings
+import com.jiom3u.app.model.Channel
+import com.jiom3u.app.model.EpgProgram
+import com.jiom3u.app.model.JioTvQuality
+import com.jiom3u.app.model.JioTvServerStatus
+import com.jiom3u.app.model.Playlist
+import com.jiom3u.app.model.ServerRunState
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class ActivePlayback(
+    val channel: Channel,
+    val overrideUrl: String? = null,
+    val quality: JioTvQuality = JioTvQuality.AUTO,
+    val catchupTitle: String? = null
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as JioM3UApp
+    val settingsStore = app.settingsStore
+    val repository = app.repository
+    val serverManager = app.jioTvServerManager
+    private val jioApi = app.jioTvApiClient
+
+    val settings: StateFlow<AppSettings> = settingsStore.settings
+    val serverStatus: StateFlow<JioTvServerStatus> = serverManager.status
+    val playlists: StateFlow<List<Playlist>> = repository.playlists
+    val allChannels: StateFlow<List<Channel>> = repository.channels
+    val nowPlaying: StateFlow<Map<String, EpgProgram>> = repository.nowPlaying
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _selectedCategory = MutableStateFlow("All")
+    val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
+
+    private val _favoritesOnly = MutableStateFlow(false)
+    val favoritesOnly: StateFlow<Boolean> = _favoritesOnly.asStateFlow()
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _activePlayback = MutableStateFlow<ActivePlayback?>(null)
+    val activePlayback: StateFlow<ActivePlayback?> = _activePlayback.asStateFlow()
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private val _isLocked = MutableStateFlow(
+        settingsStore.current.pinLockEnabled && settingsStore.current.pinHash.isNotBlank()
+    )
+    val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()
+
+    private var autoSyncedOnce = false
+
+    val visibleChannels: StateFlow<List<Channel>> = combine(
+        allChannels,
+        settings
+    ) { list, s ->
+        list.filter { ch ->
+            !ch.isHidden && !(s.jioHideSubscriptionChannels && ch.isJioChannel && ch.requiresSubscription)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val hiddenChannels: StateFlow<List<Channel>> = combine(allChannels) { (list) ->
+        list.filter { it.isHidden }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recentChannels: StateFlow<List<Channel>> = combine(visibleChannels) { (list) ->
+        list.filter { it.lastPlayedAt > 0L }.sortedByDescending { it.lastPlayedAt }.take(12)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val availableCategories: StateFlow<List<String>> = combine(
+        visibleChannels,
+        settings
+    ) { list, s ->
+        val filtered = if (s.selectedPlaylistFilter == "ALL") list else list.filter { it.playlistId == s.selectedPlaylistFilter }
+        val cats = filtered.map { it.group }.filter { it.isNotBlank() }.distinct().sorted()
+        listOf("All", "Favorites") + cats
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf("All", "Favorites"))
+
+    val filteredChannels: StateFlow<List<Channel>> = combine(
+        visibleChannels,
+        settings,
+        _selectedCategory,
+        _favoritesOnly,
+        _searchQuery
+    ) { list, s, cat, favOnly, q ->
+        val trimmed = q.trim()
+        list.filter { ch ->
+            if (s.selectedPlaylistFilter != "ALL" && ch.playlistId != s.selectedPlaylistFilter) return@filter false
+            if (favOnly && !ch.isFavorite) return@filter false
+            if (cat == "Favorites" && !ch.isFavorite) return@filter false
+            if (cat != "All" && cat != "Favorites" && ch.group != cat) return@filter false
+            if (trimmed.isNotBlank()) {
+                ch.name.contains(trimmed, ignoreCase = true) ||
+                    ch.group.contains(trimmed, ignoreCase = true) ||
+                    ch.language.contains(trimmed, ignoreCase = true)
+            } else true
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    init {
+        viewModelScope.launch {
+            repository.loadFromCache()
+            if (settingsStore.current.jioUseRemoteServer) {
+                serverManager.checkRemoteHealth()
+            } else if (settingsStore.current.jioAutoStart) {
+                serverManager.requestServiceStart()
+            }
+        }
+
+        // Auto-sync JioTV channels once server becomes running & logged in if cache is empty
+        viewModelScope.launch {
+            serverStatus.collect { st ->
+                if (st.state == ServerRunState.RUNNING && st.isLoggedIn && !autoSyncedOnce) {
+                    val hasJio = allChannels.value.any { it.isJioChannel }
+                    if (!hasJio) {
+                        autoSyncedOnce = true
+                        syncJioChannels(silent = true)
+                    } else {
+                        autoSyncedOnce = true
+                    }
+                }
+            }
+        }
+    }
+
+    fun emitMessage(msg: String) {
+        _messages.tryEmit(msg)
+    }
+
+    fun setSearchQuery(q: String) {
+        _searchQuery.value = q
+    }
+
+    fun selectCategory(cat: String) {
+        _selectedCategory.value = cat
+    }
+
+    fun toggleFavoritesOnly() {
+        _favoritesOnly.value = !_favoritesOnly.value
+    }
+
+    fun selectPlaylistFilter(playlistId: String) {
+        settingsStore.update { it.copy(selectedPlaylistFilter = playlistId) }
+        _selectedCategory.value = "All"
+    }
+
+    fun toggleGridView() {
+        settingsStore.update { it.copy(preferGridView = !it.preferGridView) }
+    }
+
+    fun playChannel(channel: Channel, quality: JioTvQuality = settingsStore.current.jioDefaultQuality) {
+        val url = if (channel.isJioChannel && channel.drmLicenseKey.isBlank()) {
+            repository.buildJioLiveUrl(settingsStore.effectiveJioBaseUrl(), channel.jioChannelId, quality)
+        } else {
+            channel.streamUrl
+        }
+        _activePlayback.value = ActivePlayback(channel = channel, overrideUrl = url, quality = quality)
+        viewModelScope.launch { repository.markPlayed(channel) }
+    }
+
+    fun switchQuality(quality: JioTvQuality) {
+        val current = _activePlayback.value ?: return
+        if (!current.channel.isJioChannel) return
+        val url = if (current.channel.drmLicenseKey.isNotBlank()) {
+            val base = current.channel.streamUrl.substringBefore("?q=")
+            if (quality == JioTvQuality.AUTO) base else "$base?q=${quality.apiValue}"
+        } else {
+            repository.buildJioLiveUrl(settingsStore.effectiveJioBaseUrl(), current.channel.jioChannelId, quality)
+        }
+        _activePlayback.value = current.copy(overrideUrl = url, quality = quality, catchupTitle = null)
+    }
+
+    fun playCatchup(channel: Channel, program: EpgProgram) {
+        val url = if (channel.isJioChannel) {
+            jioApi.buildCatchupUrl(settingsStore.effectiveJioBaseUrl(), channel.jioChannelId, program)
+        } else if (channel.catchupSource.isNotBlank()) {
+            channel.catchupSource
+                .replace("{Y}", "")
+                .replace("\${start}", (program.startMs / 1000).toString())
+                .replace("\${end}", (program.endMs / 1000).toString())
+        } else {
+            channel.streamUrl
+        }
+        _activePlayback.value = ActivePlayback(
+            channel = channel,
+            overrideUrl = url,
+            quality = settingsStore.current.jioDefaultQuality,
+            catchupTitle = program.title
+        )
+    }
+
+    fun closePlayer() {
+        _activePlayback.value = null
+    }
+
+    fun startServer() {
+        serverManager.requestServiceStart()
+    }
+
+    fun stopServer() {
+        serverManager.requestServiceStop()
+    }
+
+    fun restartServer() {
+        serverManager.restart()
+    }
+
+    suspend fun sendJioOtp(phone: String): Result<Unit> {
+        val res = jioApi.sendOtp(settingsStore.effectiveJioBaseUrl(), phone)
+        res.onSuccess { emitMessage("OTP sent to +91${phone.filter { it.isDigit() }.takeLast(10)}") }
+            .onFailure { emitMessage(it.message ?: "Failed to send OTP") }
+        return res
+    }
+
+    suspend fun verifyJioOtp(phone: String, otp: String): Result<Unit> {
+        val res = jioApi.verifyOtp(settingsStore.effectiveJioBaseUrl(), phone, otp)
+        res.onSuccess {
+            serverManager.setLoggedIn(true)
+            emitMessage("JioTV login successful! Syncing channels...")
+            syncJioChannels(silent = false)
+        }.onFailure {
+            emitMessage(it.message ?: "Invalid OTP")
+        }
+        return res
+    }
+
+    fun logoutJio() {
+        viewModelScope.launch {
+            jioApi.logout(settingsStore.effectiveJioBaseUrl())
+            serverManager.setLoggedIn(false)
+            emitMessage("Logged out of JioTV Go")
+        }
+    }
+
+    fun syncJioChannels(silent: Boolean = false) {
+        viewModelScope.launch {
+            if (!silent) _isBusy.value = true
+            val res = repository.syncJioTvChannels()
+            if (!silent) _isBusy.value = false
+            res.onSuccess { count ->
+                emitMessage("Synced $count JioTV channels")
+                if (settingsStore.current.jioEnableEpg) {
+                    launch { repository.syncJioEpgXml() }
+                }
+            }.onFailure {
+                if (!silent) emitMessage("JioTV sync failed: ${it.message}")
+            }
+        }
+    }
+
+    fun syncJioEpg() {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.syncJioEpgXml()
+            _isBusy.value = false
+            res.onSuccess { count -> emitMessage("Loaded $count EPG entries") }
+                .onFailure { emitMessage("EPG not ready yet: ${it.message}") }
+        }
+    }
+
+    fun addM3uUrl(name: String, url: String, epgUrl: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.addM3uUrlPlaylist(name, url, epgUrl)
+            _isBusy.value = false
+            res.onSuccess { count -> emitMessage("Added playlist ($count channels)") }
+                .onFailure { emitMessage("M3U failed: ${it.message}") }
+        }
+    }
+
+    fun importM3uFile(name: String, uri: Uri) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.importM3uFile(name, uri)
+            _isBusy.value = false
+            res.onSuccess { count -> emitMessage("Imported $count channels") }
+                .onFailure { emitMessage("Import failed: ${it.message}") }
+        }
+    }
+
+    fun addXtream(name: String, host: String, user: String, pass: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.addXtreamPlaylist(name, host, user, pass)
+            _isBusy.value = false
+            res.onSuccess { count -> emitMessage("Xtream connected ($count channels)") }
+                .onFailure { emitMessage("Xtream failed: ${it.message}") }
+        }
+    }
+
+    fun refreshPlaylist(playlist: Playlist) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.refreshPlaylist(playlist)
+            _isBusy.value = false
+            res.onSuccess { count -> emitMessage("Refreshed ${playlist.name}: $count channels") }
+                .onFailure { emitMessage("Refresh failed: ${it.message}") }
+        }
+    }
+
+    fun togglePlaylistEnabled(playlist: Playlist, enabled: Boolean) {
+        viewModelScope.launch { repository.togglePlaylistEnabled(playlist, enabled) }
+    }
+
+    fun deletePlaylist(playlist: Playlist) {
+        viewModelScope.launch {
+            repository.deletePlaylist(playlist.id)
+            emitMessage("Removed ${playlist.name}")
+        }
+    }
+
+    fun toggleFavorite(channel: Channel) {
+        viewModelScope.launch { repository.toggleFavorite(channel) }
+    }
+
+    fun saveChannelEdit(channel: Channel, name: String, group: String, hidden: Boolean) {
+        viewModelScope.launch {
+            repository.updateChannelCustom(channel, name, group, hidden)
+            emitMessage("Channel updated")
+        }
+    }
+
+    fun unhideChannel(channel: Channel) {
+        viewModelScope.launch {
+            repository.setChannelHidden(channel, false)
+            emitMessage("${channel.name} restored")
+        }
+    }
+
+    fun resetAllEdits() {
+        viewModelScope.launch {
+            repository.resetAllChannelEdits()
+            emitMessage("Channel edits & hidden list reset")
+        }
+    }
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        settingsStore.update(transform)
+    }
+
+    fun unlockWithPin(pin: String): Boolean {
+        val ok = settingsStore.verifyPin(pin)
+        if (ok) _isLocked.value = false
+        return ok
+    }
+
+    fun setPin(pin: String) {
+        settingsStore.update {
+            it.copy(
+                pinLockEnabled = true,
+                pinHash = settingsStore.hashPin(pin)
+            )
+        }
+        emitMessage("App PIN lock enabled")
+    }
+
+    fun clearPin() {
+        settingsStore.update { it.copy(pinLockEnabled = false, pinHash = "") }
+        _isLocked.value = false
+        emitMessage("App PIN lock disabled")
+    }
+
+    suspend fun loadScheduleFor(channel: Channel, dayOffset: Int): List<EpgProgram> {
+        if (channel.isJioChannel) {
+            val res = repository.fetchJioChannelSchedule(channel.jioChannelId, dayOffset)
+            if (res.isSuccess) return res.getOrDefault(emptyList())
+        }
+        val now = System.currentTimeMillis()
+        val dayStart = now + dayOffset * 86_400_000L - 12 * 3_600_000L
+        val dayEnd = now + (dayOffset + 1) * 86_400_000L
+        return repository.getCachedScheduleFor(channel, dayStart, dayEnd)
+    }
+}

@@ -1,0 +1,142 @@
+package com.jiom3u.app.data
+
+import android.util.Xml
+import com.jiom3u.app.model.EpgProgram
+import org.xmlpull.v1.XmlPullParser
+import java.io.BufferedInputStream
+import java.io.InputStream
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import java.util.zip.GZIPInputStream
+
+object XmltvParser {
+
+    fun parseStream(
+        inputStream: InputStream,
+        isGzipHint: Boolean = false,
+        windowStartMs: Long = System.currentTimeMillis() - 6L * 3600_000L,
+        windowEndMs: Long = System.currentTimeMillis() + 36L * 3600_000L,
+        maxPrograms: Int = 25_000,
+        onBatch: (List<EpgProgram>) -> Unit
+    ) {
+        val buffered = BufferedInputStream(inputStream, 16 * 1024)
+        val stream = if (isGzipHint || isGzipStream(buffered)) {
+            GZIPInputStream(buffered, 16 * 1024)
+        } else {
+            buffered
+        }
+
+        val parser = Xml.newPullParser()
+        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        parser.setInput(stream, "UTF-8")
+
+        val batch = ArrayList<EpgProgram>(500)
+        var total = 0
+
+        var inProgramme = false
+        var chanId = ""
+        var startMs = 0L
+        var endMs = 0L
+        var title = ""
+        var desc = ""
+        var category = ""
+        var icon = ""
+        var currentTag = ""
+
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT && total < maxPrograms) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    val tag = parser.name
+                    currentTag = tag
+                    if (tag == "programme") {
+                        inProgramme = true
+                        chanId = parser.getAttributeValue(null, "channel").orEmpty()
+                        startMs = parseXmltvTime(parser.getAttributeValue(null, "start").orEmpty())
+                        endMs = parseXmltvTime(parser.getAttributeValue(null, "stop").orEmpty())
+                        title = ""
+                        desc = ""
+                        category = ""
+                        icon = ""
+                    } else if (inProgramme && tag == "icon") {
+                        icon = parser.getAttributeValue(null, "src").orEmpty()
+                    }
+                }
+
+                XmlPullParser.TEXT -> {
+                    if (inProgramme) {
+                        val txt = parser.text.orEmpty()
+                        if (txt.isNotBlank()) {
+                            when (currentTag) {
+                                "title" -> if (title.isEmpty()) title = txt.trim()
+                                "desc" -> if (desc.isEmpty()) desc = txt.trim()
+                                "category" -> if (category.isEmpty()) category = txt.trim()
+                            }
+                        }
+                    }
+                }
+
+                XmlPullParser.END_TAG -> {
+                    val tag = parser.name
+                    if (tag == "programme" && inProgramme) {
+                        if (chanId.isNotBlank() && title.isNotBlank() && startMs > 0 && endMs > startMs &&
+                            endMs >= windowStartMs && startMs <= windowEndMs
+                        ) {
+                            batch.add(
+                                EpgProgram(
+                                    channelKey = chanId,
+                                    title = title,
+                                    description = desc,
+                                    category = category,
+                                    startMs = startMs,
+                                    endMs = endMs,
+                                    posterUrl = icon
+                                )
+                            )
+                            total++
+                            if (batch.size >= 500) {
+                                onBatch(batch.toList())
+                                batch.clear()
+                            }
+                        }
+                        inProgramme = false
+                    }
+                    if (currentTag == tag) currentTag = ""
+                }
+            }
+            event = parser.next()
+        }
+
+        if (batch.isNotEmpty()) {
+            onBatch(batch.toList())
+        }
+    }
+
+    private fun isGzipStream(stream: BufferedInputStream): Boolean {
+        stream.mark(2)
+        val b1 = stream.read()
+        val b2 = stream.read()
+        stream.reset()
+        return b1 == 0x1F && b2 == 0x8B
+    }
+
+    private fun parseXmltvTime(raw: String): Long {
+        val cleaned = raw.trim()
+        if (cleaned.length < 14) return 0L
+        val datePart = cleaned.substring(0, 14)
+        val tzPart = cleaned.substring(14).trim().replace(" ", "")
+        return runCatching {
+            val sdf = SimpleDateFormat("yyyyMMddHHmmss", Locale.US)
+            sdf.timeZone = if (tzPart.length >= 5 && (tzPart[0] == '+' || tzPart[0] == '-')) {
+                val sign = tzPart[0]
+                val hh = tzPart.substring(1, 3)
+                val mm = tzPart.substring(3, 5)
+                TimeZone.getTimeZone("GMT$sign$hh:$mm")
+            } else {
+                TimeZone.getTimeZone("UTC")
+            }
+            sdf.parse(datePart)?.time ?: 0L
+        }.getOrDefault(0L)
+    }
+}

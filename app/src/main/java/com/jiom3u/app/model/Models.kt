@@ -1,0 +1,127 @@
+package com.jiom3u.app.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class PlaylistType {
+    JIOTV_GO,
+    M3U_URL,
+    M3U_FILE,
+    XTREAM
+}
+
+@Serializable
+enum class JioTvQuality(val apiValue: String, val label: String) {
+    AUTO("auto", "Auto"),
+    HIGH("high", "High"),
+    MEDIUM("medium", "Medium"),
+    LOW("low", "Low")
+}
+
+@Serializable
+enum class AspectRatioMode(val label: String) {
+    FIT("Fit"),
+    FILL("Fill"),
+    ZOOM("Zoom")
+}
+
+@Serializable
+data class Playlist(
+    val id: String,
+    val name: String,
+    val type: PlaylistType,
+    val sourceUrl: String = "",
+    val epgUrl: String = "",
+    val xtreamHost: String = "",
+    val xtreamUsername: String = "",
+    val xtreamPassword: String = "",
+    val enabled: Boolean = true,
+    val channelCount: Int = 0,
+    val lastSyncedAt: Long = 0L
+)
+
+@Serializable
+data class Channel(
+    val id: String,
+    val playlistId: String,
+    val name: String,
+    val originalName: String = name,
+    val streamUrl: String,
+    val logoUrl: String = "",
+    val group: String = "General",
+    val originalGroup: String = group,
+    val tvgId: String = "",
+    val language: String = "",
+    val isHd: Boolean = false,
+    val isCatchupAvailable: Boolean = false,
+    val catchupSource: String = "",
+    val catchupDays: Int = 0,
+    val requiresSubscription: Boolean = false,
+    val isJioChannel: Boolean = false,
+    val jioChannelId: String = "",
+    val manifestType: String = "",
+    val drmLicenseType: String = "",
+    val drmLicenseKey: String = "",
+    val userAgent: String = "",
+    val referer: String = "",
+    val isFavorite: Boolean = false,
+    val isHidden: Boolean = false,
+    val sortOrder: Int = 0,
+    val lastPlayedAt: Long = 0L
+)
+
+@Serializable
+data class EpgProgram(
+    val channelKey: String,
+    val title: String,
+    val description: String = "",
+    val category: String = "",
+    val startMs: Long,
+    val endMs: Long,
+    val posterUrl: String = "",
+    val srno: String = ""
+) {
+    fun progressAt(nowMs: Long): Float {
+        val total = (endMs - startMs).coerceAtLeast(1L)
+        return ((nowMs - startMs).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    }
+
+    fun isLiveAt(nowMs: Long): Boolean = nowMs in startMs..endMs
+}
+
+enum class ServerRunState {
+    STOPPED,
+    STARTING,
+    RUNNING,
+    ERROR
+}
+
+data class JioTvServerStatus(
+    val state: ServerRunState = ServerRunState.STOPPED,
+    val isRemoteMode: Boolean = false,
+    val baseUrl: String = "http://127.0.0.1:5001",
+    val isLoggedIn: Boolean = false,
+    val errorMessage: String? = null,
+    val lastLogs: List<String> = emptyList()
+)
+
+@Serializable
+data class AppSettings(
+    val jioUseRemoteServer: Boolean = false,
+    val jioRemoteServerUrl: String = "",
+    val jioPort: Int = 5001,
+    val jioPublicLan: Boolean = false,
+    val jioEnableDrm: Boolean = true,
+    val jioEnableEpg: Boolean = true,
+    val jioDisableTsHandler: Boolean = false,
+    val jioAutoStart: Boolean = true,
+    val jioDefaultQuality: JioTvQuality = JioTvQuality.AUTO,
+    val jioHideSubscriptionChannels: Boolean = false,
+    val defaultAspectRatio: AspectRatioMode = AspectRatioMode.FIT,
+    val autoReconnect: Boolean = true,
+    val customUserAgent: String = "",
+    val preferGridView: Boolean = true,
+    val pinLockEnabled: Boolean = false,
+    val pinHash: String = "",
+    val selectedPlaylistFilter: String = "ALL"
+)
