@@ -1,18 +1,18 @@
 {
-  "versionName": "1.19.0",
-  "versionCode": 23,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.0/JioM3U-IPTV-v1.19.0.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.19.0",
-  "sizeBytes": 18439366,
-  "notes": "- Added Dead Channel Checker for Free IPTV / M3U / Xtream playlists (Sources tab: 'Check Dead' button + per-playlist health check icon) with HEAD + ranged GET fallback, live progress, checkboxes, and 1-tap Hide (restorable in Settings -> Hidden Channels)\n- Added centered channel logo + name switch banner (ChannelSwitchBanner) in BOTH Main Player (swipe preview & channel switch) and Mini Player (every channel change)\n- Includes permanent AppUpdateManager fix: bypasses 5-min raw CDN staleness via releases/latest redirect & fixes Releases download fallback URL\n- Added DeadChannelCheckerTest (16/16 JVM unit tests passing)",
+  "versionName": "1.19.1",
+  "versionCode": 24,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.1/JioM3U-IPTV-v1.19.1.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.19.1",
+  "sizeBytes": 18442082,
+  "notes": "v1.19.1: JioTV sync stability & EPG CursorWindow fix",
   "abiApks": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.0/JioM3U-IPTV-v1.19.0-arm64-v8a.apk",
-      "sizeBytes": 11150273
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.1/JioM3U-IPTV-v1.19.1-arm64-v8a.apk",
+      "sizeBytes": 11152989
     },
     "armeabi-v7a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.0/JioM3U-IPTV-v1.19.0-armeabi-v7a.apk",
-      "sizeBytes": 11468985
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.1/JioM3U-IPTV-v1.19.1-armeabi-v7a.apk",
+      "sizeBytes": 11471701
     }
   }
 }
