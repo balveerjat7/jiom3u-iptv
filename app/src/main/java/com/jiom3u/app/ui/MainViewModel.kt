@@ -238,6 +238,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // Self-heal stale selectedPlaylistFilter (e.g. if the active playlist was deleted or disabled)
+        viewModelScope.launch {
+            cacheLoaded.first { it }
+            combine(playlists, settings) { list, s -> list to s.selectedPlaylistFilter }
+                .collect { (list, selectedId) ->
+                    if (selectedId != "ALL" && list.none { it.id == selectedId && it.enabled }) {
+                        selectPlaylistFilter("ALL")
+                    }
+                }
+        }
+
         // Keep live EPG now/next guide fresh every 60 seconds
         viewModelScope.launch {
             while (true) {
@@ -718,12 +729,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun togglePlaylistEnabled(playlist: Playlist, enabled: Boolean) {
-        viewModelScope.launch { repository.togglePlaylistEnabled(playlist, enabled) }
+        viewModelScope.launch {
+            repository.togglePlaylistEnabled(playlist, enabled)
+            if (!enabled && settingsStore.current.selectedPlaylistFilter == playlist.id) {
+                selectPlaylistFilter("ALL")
+            }
+        }
     }
 
     fun deletePlaylist(playlist: Playlist) {
         viewModelScope.launch {
             repository.deletePlaylist(playlist.id)
+            if (settingsStore.current.selectedPlaylistFilter == playlist.id) {
+                selectPlaylistFilter("ALL")
+            }
             emitMessage("Removed ${playlist.name}")
         }
     }

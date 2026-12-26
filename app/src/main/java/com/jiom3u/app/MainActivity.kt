@@ -397,7 +397,7 @@ class MainActivity : ComponentActivity() {
                                 0 -> HomeScreen(
                                     channels = filteredChannels,
                                     recentChannels = recentChannels,
-                                    playlists = playlists,
+                                    playlists = playlists.filter { it.enabled },
                                     selectedPlaylistId = settings.selectedPlaylistFilter,
                                     categories = categories,
                                     selectedCategory = selectedCategory,
