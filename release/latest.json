@@ -1,18 +1,18 @@
 {
-  "versionName": "1.19.2",
-  "versionCode": 25,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.2/JioM3U-IPTV-v1.19.2.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.19.2",
-  "sizeBytes": 18442766,
-  "notes": "v1.19.2: Fix Live playlist disappearing after deleting/disabling selected playlist",
+  "versionName": "1.20.0",
+  "versionCode": 26,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.20.0/JioM3U-IPTV-v1.20.0.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.20.0",
+  "sizeBytes": 18453834,
+  "notes": "v1.20.0: Program Reminders & Auto-play Last Channel",
   "abiApks": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.2/JioM3U-IPTV-v1.19.2-arm64-v8a.apk",
-      "sizeBytes": 11153673
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.20.0/JioM3U-IPTV-v1.20.0-arm64-v8a.apk",
+      "sizeBytes": 11164745
     },
     "armeabi-v7a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.2/JioM3U-IPTV-v1.19.2-armeabi-v7a.apk",
-      "sizeBytes": 11472385
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.20.0/JioM3U-IPTV-v1.20.0-armeabi-v7a.apk",
+      "sizeBytes": 11483453
     }
   }
 }
