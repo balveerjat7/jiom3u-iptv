@@ -436,7 +436,7 @@ fun PlayerScreen(
                     .padding(horizontal = 24.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("Stream Unavailable", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text("Stream Unavailable", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 Spacer(Modifier.height(4.dp))
                 Text(playerState.errorText!!.take(110), color = TextSecondary, fontSize = 12.sp)
                 Spacer(Modifier.height(12.dp))

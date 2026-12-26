@@ -606,7 +606,7 @@ fun EpgScreen(
                                                 }
                                                 Text(
                                                     prog.title,
-                                                    color = if (isLive) Color.White else TextPrimary,
+                                                    color = TextPrimary,
                                                     fontSize = 11.5.sp,
                                                     fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
                                                     maxLines = 1,

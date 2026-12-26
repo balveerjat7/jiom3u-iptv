@@ -145,7 +145,7 @@ fun PlaylistsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF13203A), Color(0xFF0F172A))))
+                    .background(Brush.linearGradient(listOf(BgCard, BgElevated)))
                     .border(1.dp, AccentCyan.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)

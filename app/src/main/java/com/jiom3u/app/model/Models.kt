@@ -107,6 +107,15 @@ data class JioTvServerStatus(
 )
 
 @Serializable
+enum class AppThemeMode(val label: String, val subtitle: String) {
+    SYSTEM("System", "Follow phone"),
+    LIGHT("Light", "Bright clean"),
+    DUSK("Dusk", "Soft twilight"),
+    DARK("Dark", "Deep slate"),
+    OLED("OLED", "Pure black")
+}
+
+@Serializable
 data class AppSettings(
     val jioUseRemoteServer: Boolean = false,
     val jioRemoteServerUrl: String = "",
@@ -125,7 +134,9 @@ data class AppSettings(
     val pinLockEnabled: Boolean = false,
     val pinHash: String = "",
     val selectedPlaylistFilter: String = "ALL",
-    val freeDefaultsBootstrapped: Boolean = false
+    val freeDefaultsBootstrapped: Boolean = false,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val useDynamicColor: Boolean = true
 )
 
 data class FreePlaylistPreset(

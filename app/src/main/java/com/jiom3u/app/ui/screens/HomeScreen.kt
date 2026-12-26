@@ -291,7 +291,7 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Brush.horizontalGradient(listOf(Color(0xFF172554), Color(0xFF1E293B))))
+                    .background(Brush.horizontalGradient(listOf(BgCard, BgElevated)))
                     .border(1.dp, (if (hasFreeChannelsLoaded) AccentGreen else AccentCyan).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                     .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically

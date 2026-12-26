@@ -77,8 +77,11 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            JioM3UTheme {
-                val settings by viewModel.settings.collectAsState()
+            val settings by viewModel.settings.collectAsState()
+            JioM3UTheme(
+                themeMode = settings.themeMode,
+                useDynamicColor = settings.useDynamicColor
+            ) {
                 val serverStatus by viewModel.serverStatus.collectAsState()
                 val playlists by viewModel.playlists.collectAsState()
                 val filteredChannels by viewModel.filteredChannels.collectAsState()

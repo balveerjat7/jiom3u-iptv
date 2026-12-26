@@ -197,7 +197,7 @@ fun HomeMiniPlayer(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             playback.channel.name,
-                            color = TextPrimary,
+                            color = Color.White,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -207,7 +207,7 @@ fun HomeMiniPlayer(
                         if (!subtitle.isNullOrBlank()) {
                             Text(
                                 subtitle,
-                                color = TextSecondary,
+                                color = Color.White.copy(alpha = 0.78f),
                                 fontSize = 10.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

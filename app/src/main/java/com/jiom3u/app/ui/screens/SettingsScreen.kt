@@ -1,9 +1,12 @@
 package com.jiom3u.app.ui.screens
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,13 +15,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -33,9 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jiom3u.app.model.AppSettings
+import com.jiom3u.app.model.AppThemeMode
 import com.jiom3u.app.model.AspectRatioMode
 import com.jiom3u.app.model.Channel
 import com.jiom3u.app.model.JioTvQuality
@@ -46,9 +57,11 @@ import com.jiom3u.app.ui.theme.BgCard
 import com.jiom3u.app.ui.theme.BgDeep
 import com.jiom3u.app.ui.theme.BgElevated
 import com.jiom3u.app.ui.theme.BorderSubtle
+import com.jiom3u.app.ui.theme.OnAccent
 import com.jiom3u.app.ui.theme.TextMuted
 import com.jiom3u.app.ui.theme.TextPrimary
 import com.jiom3u.app.ui.theme.TextSecondary
+import com.jiom3u.app.ui.theme.previewPaletteFor
 
 @Composable
 fun SettingsScreen(
@@ -65,6 +78,8 @@ fun SettingsScreen(
     var portDraft by remember(settings.jioPort) { mutableStateOf(settings.jioPort.toString()) }
     var uaDraft by remember(settings.customUserAgent) { mutableStateOf(settings.customUserAgent) }
     var showPinDialog by remember { mutableStateOf(false) }
+    val systemDark = isSystemInDarkTheme()
+    val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(BgDeep),
@@ -73,7 +88,89 @@ fun SettingsScreen(
     ) {
         item {
             Text("Settings", style = MaterialTheme.typography.headlineSmall)
-            Text("Configure JioTV Go server, player behavior, and security", style = MaterialTheme.typography.bodySmall)
+            Text("Theme, JioTV Go server, player behavior, and security", style = MaterialTheme.typography.bodySmall)
+        }
+
+        // Appearance & Material You Theme Picker
+        item {
+            SectionCard("Appearance & Theme (Material You)") {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(AppThemeMode.entries, key = { it.name }) { mode ->
+                        val selected = settings.themeMode == mode
+                        val swatch = previewPaletteFor(mode, systemDark)
+                        Column(
+                            modifier = Modifier
+                                .width(84.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) AccentCyan.copy(alpha = 0.16f) else BgElevated)
+                                .border(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) AccentCyan else BorderSubtle,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable { onUpdateSettings { it.copy(themeMode = mode) } }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch.bgDeep)
+                                    .border(2.dp, swatch.borderSubtle, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) AccentCyan else swatch.accentCyan),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = OnAccent,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                mode.label,
+                                color = if (selected) AccentCyan else TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                mode.subtitle,
+                                color = TextMuted,
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                SwitchRow(
+                    title = "Material You Dynamic Colors",
+                    subtitle = if (dynamicSupported) {
+                        "Matches accents to your wallpaper (Dusk & OLED keep custom dark backgrounds)"
+                    } else {
+                        "Requires Android 12+ (currently using curated palette)"
+                    },
+                    checked = settings.useDynamicColor && dynamicSupported,
+                    enabled = dynamicSupported,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(useDynamicColor = v) } }
+                )
+            }
         }
 
         // JioTV Go Server Section
@@ -165,7 +262,7 @@ fun SettingsScreen(
                         onApplyServerChanges()
                     }
                 ) {
-                    Text("Apply & Restart Server", color = BgDeep, fontWeight = FontWeight.Bold)
+                    Text("Apply & Restart Server", color = OnAccent, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -225,7 +322,7 @@ fun SettingsScreen(
                         Button(
                             onClick = { showPinDialog = true },
                             colors = ButtonDefaults.buttonColors(containerColor = AccentCyan)
-                        ) { Text("Set PIN", color = BgDeep, fontWeight = FontWeight.Bold) }
+                        ) { Text("Set PIN", color = OnAccent, fontWeight = FontWeight.Bold) }
                     }
                 }
             }
@@ -266,7 +363,7 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("JioM3U IPTV v1.7.0", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("JioM3U IPTV v1.8.0", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text("Bundled JioTV Go v3.22.0 • Media3 ExoPlayer • M3U/Xtream/XMLTV", color = TextMuted, fontSize = 11.sp)
             }
         }
@@ -299,6 +396,7 @@ private fun SwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -306,9 +404,9 @@ private fun SwitchRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            Text(title, color = if (enabled) TextPrimary else TextMuted, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
             Text(subtitle, color = TextMuted, fontSize = 11.sp)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
