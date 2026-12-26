@@ -191,13 +191,18 @@ class MainActivity : ComponentActivity() {
                 var pendingProtectedChannel by remember { mutableStateOf<Channel?>(null) }
                 var showSetPinDialog by remember { mutableStateOf(false) }
 
-                // Keep ONE shared ExoPlayer alive across Live TV mini-player, Guide mini-player, PiP, and Fullscreen!
+                // Keep ONE shared ExoPlayer + MediaSession alive across Live TV mini-player, Guide mini-player, PiP, and Fullscreen!
+                val activeProgramTitle = remember(activePlayback?.channel?.id, nowPlaying) {
+                    activePlayback?.let { viewModel.repository.getCurrentProgramFor(it.channel, nowPlaying)?.title }
+                }
                 val sharedPlayerState = activePlayback?.let { pb ->
                     rememberSharedPlayerState(
                         context = this@MainActivity,
                         playback = pb,
                         customUserAgent = settings.customUserAgent,
-                        autoReconnect = settings.autoReconnect
+                        autoReconnect = settings.autoReconnect,
+                        programTitle = activeProgramTitle,
+                        onSwitchChannel = { delta -> viewModel.playAdjacentChannel(delta) }
                     )
                 }
 

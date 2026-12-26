@@ -1,7 +1,14 @@
 package com.jiom3u.app.ui.player
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
@@ -12,9 +19,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -31,11 +44,21 @@ import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.HttpMediaDrmCallback
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaStyleNotificationHelper
+import com.jiom3u.app.MainActivity
 import com.jiom3u.app.ui.ActivePlayback
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+
+private const val MEDIA_CHANNEL_ID = "jiom3u_media_playback"
+private const val MEDIA_NOTIF_ID = 5002
+private const val ACTION_MEDIA_PREV = "com.jiom3u.app.PIP_PREV"
+private const val ACTION_MEDIA_PLAY_PAUSE = "com.jiom3u.app.PIP_PLAY_PAUSE"
+private const val ACTION_MEDIA_NEXT = "com.jiom3u.app.PIP_NEXT"
+private var latestMediaNotifToken: Long = 0L
 
 data class AudioTrackOption(
     val id: String,
@@ -161,11 +184,14 @@ fun rememberSharedPlayerState(
     context: Context,
     playback: ActivePlayback,
     customUserAgent: String,
-    autoReconnect: Boolean
+    autoReconnect: Boolean,
+    programTitle: String? = null,
+    onSwitchChannel: (Int) -> Unit = {}
 ): SharedPlayerState {
     val channel = playback.channel
     val streamUrl = playback.overrideUrl ?: channel.streamUrl
     var retryToken by remember(channel.id) { mutableIntStateOf(0) }
+    val currentOnSwitchChannel by rememberUpdatedState(onSwitchChannel)
 
     val okHttpClient = remember {
         OkHttpClient.Builder()
@@ -177,7 +203,7 @@ fun rememberSharedPlayerState(
     }
 
     val effectiveUserAgent = channel.userAgent.ifBlank { customUserAgent }
-        .ifBlank { "JioM3U-IPTV/1.5 (Android; Media3)" }
+        .ifBlank { "JioM3U-IPTV/1.15 (Android; Media3)" }
 
     val state = remember(channel.id) {
         val headers = HashMap<String, String>()
@@ -213,7 +239,14 @@ fun rememberSharedPlayerState(
             }
         }
 
+        val audioAttributes = AudioAttributes.Builder()
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .setUsage(C.USAGE_MEDIA)
+            .build()
+
         val player = ExoPlayer.Builder(context)
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+            .setHandleAudioBecomingNoisy(true)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .build()
@@ -225,6 +258,60 @@ fun rememberSharedPlayerState(
         )
     }
 
+    val mediaSession = remember(state) {
+        val forwardingPlayer = object : ForwardingPlayer(state.exoPlayer) {
+            override fun getAvailableCommands(): Player.Commands {
+                return super.getAvailableCommands().buildUpon()
+                    .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                    .add(Player.COMMAND_SEEK_TO_NEXT)
+                    .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                    .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                    .build()
+            }
+
+            override fun isCommandAvailable(command: Int): Boolean {
+                return when (command) {
+                    Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_NEXT,
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> true
+                    else -> super.isCommandAvailable(command)
+                }
+            }
+
+            override fun seekToPrevious() {
+                currentOnSwitchChannel(-1)
+            }
+
+            override fun seekToPreviousMediaItem() {
+                currentOnSwitchChannel(-1)
+            }
+
+            override fun seekToNext() {
+                currentOnSwitchChannel(+1)
+            }
+
+            override fun seekToNextMediaItem() {
+                currentOnSwitchChannel(+1)
+            }
+        }
+
+        val openAppIntent = PendingIntent.getActivity(
+            context,
+            2000,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Unique ID prevents IllegalStateException while Compose swaps players between channels
+        MediaSession.Builder(context, forwardingPlayer)
+            .setId("jiom3u_${channel.id}_${System.nanoTime()}")
+            .setSessionActivity(openAppIntent)
+            .build()
+    }
+
     LaunchedEffect(state.isMuted, state.exoPlayer) {
         state.exoPlayer.volume = if (state.isMuted) 0f else 1f
     }
@@ -232,7 +319,16 @@ fun rememberSharedPlayerState(
     LaunchedEffect(state, streamUrl, retryToken) {
         state.errorText = null
         state.isBuffering = true
-        val itemBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
+        val metaBuilder = MediaMetadata.Builder()
+            .setTitle(channel.name)
+            .setArtist(playback.catchupTitle ?: programTitle ?: channel.group.ifBlank { "Live TV" })
+            .setAlbumTitle("JioM3U IPTV")
+        if (channel.logoUrl.startsWith("http", ignoreCase = true)) {
+            metaBuilder.setArtworkUri(Uri.parse(channel.logoUrl))
+        }
+        val itemBuilder = MediaItem.Builder()
+            .setUri(Uri.parse(streamUrl))
+            .setMediaMetadata(metaBuilder.build())
         val lower = streamUrl.lowercase()
         when {
             channel.manifestType.equals("mpd", ignoreCase = true) || lower.contains(".mpd") || lower.contains("/live/mpd/") ->
@@ -247,7 +343,22 @@ fun rememberSharedPlayerState(
         state.exoPlayer.playWhenReady = true
     }
 
-    DisposableEffect(state) {
+    // Update lock-screen & notification media controls cleanly when playback state or program changes
+    val notifToken = remember(state) {
+        System.nanoTime().also { latestMediaNotifToken = it }
+    }
+    val subtitleText = playback.catchupTitle ?: programTitle ?: channel.group.ifBlank { "Live TV" }
+    LaunchedEffect(state, mediaSession, state.isPlaying, subtitleText) {
+        postMediaNotification(
+            context = context,
+            mediaSession = mediaSession,
+            title = channel.name,
+            subtitle = subtitleText,
+            isPlaying = state.isPlaying
+        )
+    }
+
+    DisposableEffect(state, mediaSession) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 state.isBuffering = playbackState == Player.STATE_BUFFERING
@@ -359,7 +470,12 @@ fun rememberSharedPlayerState(
         state.exoPlayer.addListener(listener)
         onDispose {
             state.exoPlayer.removeListener(listener)
+            mediaSession.release()
             state.exoPlayer.release()
+            if (latestMediaNotifToken == notifToken) {
+                val nm = context.getSystemService(NotificationManager::class.java)
+                nm?.cancel(MEDIA_NOTIF_ID)
+            }
         }
     }
 
@@ -371,6 +487,90 @@ fun rememberSharedPlayerState(
     }
 
     return state
+}
+
+@OptIn(UnstableApi::class)
+private fun postMediaNotification(
+    context: Context,
+    mediaSession: MediaSession,
+    title: String,
+    subtitle: String,
+    isPlaying: Boolean
+) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) {
+        return
+    }
+    runCatching {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val existing = nm.getNotificationChannel(MEDIA_CHANNEL_ID)
+            if (existing == null) {
+                val channel = NotificationChannel(
+                    MEDIA_CHANNEL_ID,
+                    "Now Playing Controls",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Lock screen and notification playback controls"
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(channel)
+            }
+        }
+
+        val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val openPending = PendingIntent.getActivity(
+            context,
+            2001,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            pendingFlags
+        )
+        val prevPending = PendingIntent.getBroadcast(
+            context,
+            2002,
+            Intent(ACTION_MEDIA_PREV).setPackage(context.packageName),
+            pendingFlags
+        )
+        val playPausePending = PendingIntent.getBroadcast(
+            context,
+            2003,
+            Intent(ACTION_MEDIA_PLAY_PAUSE).setPackage(context.packageName),
+            pendingFlags
+        )
+        val nextPending = PendingIntent.getBroadcast(
+            context,
+            2004,
+            Intent(ACTION_MEDIA_NEXT).setPackage(context.packageName),
+            pendingFlags
+        )
+
+        val notification = NotificationCompat.Builder(context, MEDIA_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(title)
+            .setContentText(subtitle)
+            .setSubText("JioM3U IPTV")
+            .setContentIntent(openPending)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(true)
+            .setOngoing(isPlaying)
+            .addAction(android.R.drawable.ic_media_previous, "Previous", prevPending)
+            .addAction(
+                if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                if (isPlaying) "Pause" else "Play",
+                playPausePending
+            )
+            .addAction(android.R.drawable.ic_media_next, "Next", nextPending)
+            .setStyle(
+                MediaStyleNotificationHelper.MediaStyle(mediaSession)
+                    .setShowActionsInCompactView(0, 1, 2)
+            )
+            .build()
+
+        nm.notify(MEDIA_NOTIF_ID, notification)
+    }
 }
 
 private fun formatTrackLanguage(code: String?): String? {

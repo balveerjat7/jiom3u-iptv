@@ -1,8 +1,8 @@
 {
-  "versionName": "1.14.0",
-  "versionCode": 18,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/raw/main/release/JioM3U-IPTV-v1.14.0.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.14.0",
-  "sizeBytes": 29826406,
-  "notes": "- Fixed Guide LIVE NOW ruler overlap (skips ticks within 22 min of now)\n- Resolved overlapping EPG programs across sources/keys and clamped card end times so text never bleeds into the next show\n- Added adaptive layout for narrow live Guide cards so titles no longer wrap letter-by-letter\n- Compact time range labels (e.g. 6:00–6:30 pm) with wider 264.dp/hr Guide timeline\n- Added middle Play/Pause RemoteAction button between Prev and Next in Picture-in-Picture\n- Closing/dismissing the PiP window now immediately stops playback and releases audio"
+  "versionName": "1.15.0",
+  "versionCode": 19,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/raw/main/release/JioM3U-IPTV-v1.15.0.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.15.0",
+  "sizeBytes": 29834242,
+  "notes": "- Android 15 fix: added onTimeout(startId, fgsType) in JioTvServerService to stop cleanly on the 6h dataSync limit without crashing\n- Security: disabled android:allowBackup (protects Xtream credentials & JioTV session from cloud backup)\n- Security: added warning confirmation dialog & active amber warning banner for Expose on local Wi-Fi (0.0.0.0)\n- MediaSession integration: added lock-screen & notification playback controls (Prev / Play-Pause / Next), Bluetooth/headphone button support, audio focus handling, and auto-pause when headphones disconnect"
 }

@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,6 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +57,7 @@ import com.jiom3u.app.model.AspectRatioMode
 import com.jiom3u.app.model.Channel
 import com.jiom3u.app.model.JioTvQuality
 import com.jiom3u.app.ui.components.SetPinDialog
+import com.jiom3u.app.ui.theme.AccentAmber
 import com.jiom3u.app.ui.theme.AccentCyan
 import com.jiom3u.app.ui.theme.AccentGreen
 import com.jiom3u.app.ui.theme.AccentLive
@@ -88,6 +92,7 @@ fun SettingsScreen(
     var portDraft by remember(settings.jioPort) { mutableStateOf(settings.jioPort.toString()) }
     var uaDraft by remember(settings.customUserAgent) { mutableStateOf(settings.customUserAgent) }
     var showPinDialog by remember { mutableStateOf(false) }
+    var showPublicLanWarning by remember { mutableStateOf(false) }
     val systemDark = isSystemInDarkTheme()
     val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -217,10 +222,33 @@ fun SettingsScreen(
                     )
                     SwitchRow(
                         title = "Expose on local Wi-Fi (0.0.0.0)",
-                        subtitle = "Share JioTV Go M3U playlist with other devices on LAN",
+                        subtitle = "Share JioTV Go M3U playlist with other devices on LAN (no password)",
                         checked = settings.jioPublicLan,
-                        onCheckedChange = { v -> onUpdateSettings { it.copy(jioPublicLan = v) } }
+                        onCheckedChange = { v ->
+                            if (v) showPublicLanWarning = true
+                            else onUpdateSettings { it.copy(jioPublicLan = false) }
+                        }
                     )
+                    if (settings.jioPublicLan) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(AccentAmber.copy(alpha = 0.14f))
+                                .border(1.dp, AccentAmber.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = AccentAmber, modifier = Modifier.size(16.dp))
+                            Text(
+                                "Security Warning: Anyone on the same Wi-Fi/LAN can access your logged-in JioTV Go server on port $portDraft.",
+                                color = AccentAmber,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp
+                            )
+                        }
+                    }
                     SwitchRow(
                         title = "Enable DRM (Widevine)",
                         subtitle = "Required for encrypted JioTV channels",
@@ -436,6 +464,41 @@ fun SettingsScreen(
 
     if (showPinDialog) {
         SetPinDialog(onDismiss = { showPinDialog = false }, onSavePin = onSetPin)
+    }
+
+    if (showPublicLanWarning) {
+        AlertDialog(
+            onDismissRequest = { showPublicLanWarning = false },
+            containerColor = BgCard,
+            icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = AccentAmber) },
+            title = { Text("Expose Server on Wi-Fi?", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Turning this on binds your local JioTV Go server to 0.0.0.0:$portDraft with no password.\n\n" +
+                        "Any device connected to the same Wi-Fi/LAN will be able to view your playlist and stream using your logged-in JioTV account. " +
+                        "Only enable this on a trusted home network.",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentAmber, contentColor = BgDeep),
+                    onClick = {
+                        showPublicLanWarning = false
+                        onUpdateSettings { it.copy(jioPublicLan = true) }
+                    }
+                ) {
+                    Text("Enable Anyway", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPublicLanWarning = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
     }
 }
 

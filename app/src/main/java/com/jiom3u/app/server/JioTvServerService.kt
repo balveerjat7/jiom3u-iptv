@@ -48,6 +48,15 @@ class JioTvServerService : Service() {
         return START_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15 (API 35) limits dataSync foreground services to ~6h per 24h in background.
+        // Stop cleanly to avoid ForegroundServiceDidNotStopInTimeException.
+        // Do not call super.onTimeout(...) so API 24-34 devices never hit NoSuchMethodError.
+        (application as JioM3UApp).jioTvServerManager.stopEmbeddedProcess()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         (application as JioM3UApp).jioTvServerManager.stopEmbeddedProcess()
