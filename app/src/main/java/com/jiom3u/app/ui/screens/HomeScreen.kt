@@ -111,6 +111,7 @@ fun HomeScreen(
     onOpenJioLogin: () -> Unit,
     onLoadFreeChannels: () -> Unit = {},
     onOpenPlaylists: () -> Unit,
+    activeChannelId: String? = null,
     inlinePlayerSlot: (@Composable () -> Unit)? = null
 ) {
     var searchExpanded by remember { mutableStateOf(false) }
@@ -337,24 +338,41 @@ fun HomeScreen(
             ) {
                 items(recentChannels, key = { "rec_${it.id}" }) { ch ->
                     val recNow = nowPlayingLookup(ch)
+                    val isPlaying = ch.id == activeChannelId
                     Row(
                         modifier = Modifier
-                            .width(172.dp)
+                            .width(182.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(BgCard)
-                            .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                            .background(if (isPlaying) AccentCyan.copy(alpha = 0.16f) else BgCard)
+                            .border(
+                                width = if (isPlaying) 1.6.dp else 1.dp,
+                                color = if (isPlaying) AccentCyan else BorderSubtle,
+                                shape = RoundedCornerShape(12.dp)
+                            )
                             .clickable { onPlayChannel(ch) }
                             .padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ChannelLogoBox(ch, sizeDp = 38)
-                        Spacer(Modifier.width(8.dp))
+                        ChannelLogoBox(ch, sizeDp = 44, isHighlighted = isPlaying)
+                        Spacer(Modifier.width(9.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(ch.name, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                recNow?.title ?: ch.group,
-                                color = if (recNow != null) AccentCyan.copy(alpha = 0.9f) else TextMuted,
+                                ch.name,
+                                color = if (isPlaying) AccentCyan else TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                if (isPlaying) "PLAYING NOW" else (recNow?.title ?: ch.group),
+                                color = when {
+                                    isPlaying -> AccentGreen
+                                    recNow != null -> AccentCyan.copy(alpha = 0.9f)
+                                    else -> TextMuted
+                                },
                                 fontSize = 10.sp,
+                                fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Normal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -398,6 +416,7 @@ fun HomeScreen(
                     ChannelGridCard(
                         channel = ch,
                         nowProgram = nowProg,
+                        isPlaying = ch.id == activeChannelId,
                         timeFmt = timeFmt,
                         onClick = { onPlayChannel(ch) },
                         onLongClick = { onEditChannel(ch) }
@@ -422,6 +441,7 @@ fun HomeScreen(
                         channel = ch,
                         nowProgram = nowProg,
                         nextProgram = nextProg,
+                        isPlaying = ch.id == activeChannelId,
                         timeFmt = timeFmt,
                         onClick = { onPlayChannel(ch) },
                         onLongClick = { onEditChannel(ch) },
@@ -438,6 +458,7 @@ fun HomeScreen(
 private fun ChannelGridCard(
     channel: Channel,
     nowProgram: EpgProgram?,
+    isPlaying: Boolean,
     timeFmt: SimpleDateFormat,
     onClick: () -> Unit,
     onLongClick: () -> Unit
@@ -445,14 +466,18 @@ private fun ChannelGridCard(
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(BgCard)
-            .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
+            .background(if (isPlaying) AccentCyan.copy(alpha = 0.16f) else BgCard)
+            .border(
+                width = if (isPlaying) 1.8.dp else 1.dp,
+                color = if (isPlaying) AccentCyan else BorderSubtle,
+                shape = RoundedCornerShape(14.dp)
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            ChannelLogoBox(channel, sizeDp = 50, modifier = Modifier.align(Alignment.Center))
+            ChannelLogoBox(channel, sizeDp = 64, isHighlighted = isPlaying, modifier = Modifier.align(Alignment.Center))
             if (channel.isFavorite) {
                 Icon(
                     Icons.Default.Favorite,
@@ -461,7 +486,17 @@ private fun ChannelGridCard(
                     modifier = Modifier.align(Alignment.TopEnd).size(14.dp)
                 )
             }
-            if (channel.isHd) {
+            if (isPlaying) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(AccentGreen)
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                ) {
+                    Text("PLAY", color = BgDeep, fontSize = 7.5.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            } else if (channel.isHd) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -476,9 +511,9 @@ private fun ChannelGridCard(
         Spacer(Modifier.height(7.dp))
         Text(
             channel.name,
-            color = TextPrimary,
+            color = if (isPlaying) AccentCyan else TextPrimary,
             fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -530,6 +565,7 @@ private fun ChannelListRow(
     channel: Channel,
     nowProgram: EpgProgram?,
     nextProgram: EpgProgram?,
+    isPlaying: Boolean,
     timeFmt: SimpleDateFormat,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -539,8 +575,12 @@ private fun ChannelListRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(BgCard)
-            .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
+            .background(if (isPlaying) AccentCyan.copy(alpha = 0.14f) else BgCard)
+            .border(
+                width = if (isPlaying) 1.8.dp else 1.dp,
+                color = if (isPlaying) AccentCyan else BorderSubtle,
+                shape = RoundedCornerShape(14.dp)
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 11.dp, vertical = 10.dp)
     ) {
@@ -548,19 +588,20 @@ private fun ChannelListRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ChannelLogoBox(channel, sizeDp = 46)
+            ChannelLogoBox(channel, sizeDp = 58, isHighlighted = isPlaying)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
                         channel.name,
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        color = if (isPlaying) AccentCyan else TextPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (isPlaying) MiniBadge("PLAYING", AccentGreen)
                     if (channel.isHd) MiniBadge("HD", AccentCyan)
                     if (channel.isJioChannel) MiniBadge("JIO", AccentIndigo)
                     if (channel.isCatchupAvailable) MiniBadge("7D", AccentGreen)
@@ -572,7 +613,7 @@ private fun ChannelListRow(
                         append(channel.group)
                         if (channel.language.isNotBlank()) append(" • ${channel.language}")
                     },
-                    color = TextMuted,
+                    color = if (isPlaying) TextSecondary else TextMuted,
                     fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -594,7 +635,7 @@ private fun ChannelListRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(9.dp))
-                .background(BgElevated.copy(alpha = 0.72f))
+                .background(if (isPlaying) BgCard.copy(alpha = 0.8f) else BgElevated.copy(alpha = 0.72f))
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
@@ -658,12 +699,22 @@ private fun ChannelListRow(
 }
 
 @Composable
-fun ChannelLogoBox(channel: Channel, sizeDp: Int, modifier: Modifier = Modifier) {
+fun ChannelLogoBox(
+    channel: Channel,
+    sizeDp: Int,
+    modifier: Modifier = Modifier,
+    isHighlighted: Boolean = false
+) {
     Box(
         modifier = modifier
             .size(sizeDp.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(BgElevated),
+            .background(BgElevated)
+            .border(
+                width = if (isHighlighted) 1.5.dp else 0.7.dp,
+                color = if (isHighlighted) AccentCyan else BorderSubtle.copy(alpha = 0.75f),
+                shape = RoundedCornerShape(10.dp)
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (channel.logoUrl.isNotBlank()) {
@@ -671,7 +722,7 @@ fun ChannelLogoBox(channel: Channel, sizeDp: Int, modifier: Modifier = Modifier)
                 model = channel.logoUrl,
                 contentDescription = channel.name,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(4.dp)
+                modifier = Modifier.fillMaxSize().padding(1.dp)
             )
         } else {
             Text(

@@ -88,8 +88,8 @@ import java.util.Locale
 
 private const val HORIZON_HOURS = 36
 private const val DP_PER_MINUTE = 4.4f // 264.dp per hour (132.dp per 30m slot)
-private val CHANNEL_COL_WIDTH = 110.dp
-private val ROW_HEIGHT = 84.dp
+private val CHANNEL_COL_WIDTH = 118.dp
+private val ROW_HEIGHT = 88.dp
 private val HEADER_HEIGHT = 38.dp
 private val JUMP_HOURS = listOf(0, 6, 12, 18, 24, 36)
 
@@ -126,6 +126,7 @@ fun EpgScreen(
     onPrefetchExtendedEpg: (Channel) -> Unit,
     onRefreshGuide: (List<Channel>) -> Unit,
     onPlayLive: (Channel) -> Unit,
+    activeChannelId: String? = null,
     reminders: List<com.jiom3u.app.model.ProgramReminder> = emptyList(),
     onSetReminder: (Channel, EpgProgram, Int) -> Unit = { _, _, _ -> },
     onCancelReminder: (String) -> Unit = {},
@@ -535,34 +536,61 @@ fun EpgScreen(
                         }
                     }
 
+                    val isChannelPlaying = ch.id == activeChannelId
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(ROW_HEIGHT)
-                            .background(BgDeep)
+                            .background(if (isChannelPlaying) AccentCyan.copy(alpha = 0.08f) else BgDeep)
                     ) {
                         // STICKY Channel Logo + Name Column
-                        Column(
+                        Box(
                             modifier = Modifier
                                 .width(CHANNEL_COL_WIDTH)
                                 .fillMaxHeight()
-                                .background(BgCard)
-                                .border(0.5.dp, BorderSubtle)
+                                .background(if (isChannelPlaying) AccentCyan.copy(alpha = 0.22f) else BgCard)
+                                .border(
+                                    width = if (isChannelPlaying) 1.4.dp else 0.5.dp,
+                                    color = if (isChannelPlaying) AccentCyan else BorderSubtle
+                                )
                                 .clickable { onPlayLive(ch) }
-                                .padding(horizontal = 6.dp, vertical = 5.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
                         ) {
-                            ChannelLogoBox(ch, sizeDp = 32)
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                ch.name,
-                                color = TextPrimary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (isChannelPlaying) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .width(4.dp)
+                                        .fillMaxHeight()
+                                        .background(AccentCyan)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                ChannelLogoBox(ch, sizeDp = 46, isHighlighted = isChannelPlaying)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    ch.name,
+                                    color = if (isChannelPlaying) AccentCyan else TextPrimary,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (isChannelPlaying) FontWeight.Bold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (isChannelPlaying) {
+                                    Text(
+                                        "PLAYING",
+                                        color = AccentCyan,
+                                        fontSize = 7.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
 
                         // Synced Horizontal Timeline starting strictly at LIVE NOW

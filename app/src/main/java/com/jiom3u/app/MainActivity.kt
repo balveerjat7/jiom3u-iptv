@@ -460,6 +460,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenJioLogin = { showJioLogin = true },
                                     onLoadFreeChannels = { viewModel.loadDefaultFreePlaylists(silent = false) },
                                     onOpenPlaylists = { selectedTab = 2 },
+                                    activeChannelId = activePlayback?.channel?.id,
                                     inlinePlayerSlot = inlinePlayerSlot
                                 )
 
@@ -477,6 +478,7 @@ class MainActivity : ComponentActivity() {
                                     onPrefetchExtendedEpg = { ch -> viewModel.prefetchExtendedEpgFor(ch) },
                                     onRefreshGuide = { list -> viewModel.refreshGuideFor(list) },
                                     onPlayLive = { openChannelWithGuard(it, switchToHome = false) },
+                                    activeChannelId = activePlayback?.channel?.id,
                                     reminders = reminders,
                                     onSetReminder = { ch, prog, lead -> viewModel.setProgramReminder(ch, prog, lead) },
                                     onCancelReminder = { id -> viewModel.cancelProgramReminder(id) },

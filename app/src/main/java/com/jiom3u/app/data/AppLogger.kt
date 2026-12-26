@@ -23,7 +23,13 @@ object AppLogger {
     private var crashHandlerInstalled = false
 
     private val querySecretRegex = Regex(
-        """(?i)\b(token|access_?token|sso_?token|auth|password|pass|pwd|otp|key|api_?key|hdnea|jct|st|exp|hmac|secret)=([^&\s"']+)"""
+        """(?i)\b(token|access_?token|sso_?token|auth|username|user|password|pass|pwd|otp|key|api_?key|hdnea|jct|st|exp|hmac|secret)=([^&\s"']+)"""
+    )
+    private val xtreamPathRegex = Regex(
+        """(?i)/(live|movie|series)/[^/\s]+/[^/\s]+/"""
+    )
+    private val urlUserInfoRegex = Regex(
+        """(?i)(https?://)[^/\s@]+@"""
     )
     private val headerSecretRegex = Regex(
         """(?i)\b(authorization|cookie|set-cookie|x-auth-token)\s*:\s*[^\r\n]+"""
@@ -159,6 +165,8 @@ object AppLogger {
     internal fun redactSecrets(input: String): String {
         var out = input
         out = querySecretRegex.replace(out) { "${it.groupValues[1]}=***" }
+        out = xtreamPathRegex.replace(out) { "/${it.groupValues[1]}/***/***/" }
+        out = urlUserInfoRegex.replace(out) { "${it.groupValues[1]}***@" }
         out = headerSecretRegex.replace(out) { "${it.groupValues[1]}: ***" }
         out = bearerRegex.replace(out, "Bearer ***")
         out = indianPhoneRegex.replace(out, "[PHONE]")
