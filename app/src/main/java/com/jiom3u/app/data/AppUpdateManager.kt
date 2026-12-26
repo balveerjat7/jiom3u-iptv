@@ -102,21 +102,36 @@ class AppUpdateManager(
             val versionName = root["versionName"]?.jsonPrimitive?.content?.removePrefix("v")?.trim().orEmpty()
             if (versionName.isBlank()) return null
             val versionCode = root["versionCode"]?.jsonPrimitive?.intOrNull ?: 0
-            val apkUrl = root["apkUrl"]?.jsonPrimitive?.content?.trim()
+            val universalApkUrl = root["apkUrl"]?.jsonPrimitive?.content?.trim()
                 ?.takeIf { it.startsWith("http", ignoreCase = true) }
                 ?: "$RAW_RELEASE_BASE/JioM3U-IPTV-v$versionName.apk"
+            val universalSizeBytes = root["sizeBytes"]?.jsonPrimitive?.longOrNull ?: 0L
             val releaseUrl = root["releaseUrl"]?.jsonPrimitive?.content?.trim()
                 ?.takeIf { it.startsWith("http", ignoreCase = true) }
                 ?: "$RELEASES_TAG_BASE/v$versionName"
             val notes = root["notes"]?.jsonPrimitive?.content?.trim().orEmpty()
-            val sizeBytes = root["sizeBytes"]?.jsonPrimitive?.longOrNull ?: 0L
+
+            var selectedApkUrl = universalApkUrl
+            var selectedSizeBytes = universalSizeBytes
+            val abiApksObj = runCatching { root["abiApks"]?.jsonObject }.getOrNull()
+            if (abiApksObj != null) {
+                for (abi in Build.SUPPORTED_ABIS) {
+                    val entry = runCatching { abiApksObj[abi]?.jsonObject }.getOrNull() ?: continue
+                    val url = (entry["apkUrl"] ?: entry["url"])?.jsonPrimitive?.content?.trim()
+                        ?.takeIf { it.startsWith("http", ignoreCase = true) }
+                        ?: continue
+                    selectedApkUrl = url
+                    selectedSizeBytes = entry["sizeBytes"]?.jsonPrimitive?.longOrNull ?: universalSizeBytes
+                    break
+                }
+            }
             return UpdateInfo(
                 versionName = versionName,
                 versionCode = versionCode,
-                apkUrl = apkUrl,
+                apkUrl = selectedApkUrl,
                 releaseUrl = releaseUrl,
                 notes = notes,
-                sizeBytes = sizeBytes
+                sizeBytes = selectedSizeBytes
             )
         }
     }
@@ -161,20 +176,33 @@ class AppUpdateManager(
             val body = root["body"]?.jsonPrimitive?.content.orEmpty()
             val htmlUrl = root["html_url"]?.jsonPrimitive?.content ?: "$RELEASES_TAG_BASE/$tag"
 
-            var apkUrl = ""
-            var sizeBytes = 0L
+            val apkAssets = mutableListOf<Pair<String, Long>>()
             root["assets"]?.jsonArray?.forEach { elem ->
                 val asset = elem.jsonObject
                 val dl = asset["browser_download_url"]?.jsonPrimitive?.content.orEmpty()
                 if (dl.endsWith(".apk", ignoreCase = true)) {
-                    apkUrl = dl
-                    sizeBytes = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                    apkAssets.add(dl to (asset["size"]?.jsonPrimitive?.longOrNull ?: 0L))
                 }
             }
-            if (apkUrl.isBlank()) {
-                val match = APK_URL_REGEX.find(body)
-                apkUrl = match?.value ?: "$RAW_RELEASE_BASE/JioM3U-IPTV-v$versionName.apk"
+
+            // Prefer exact matching ABI split, then universal APK, then any APK asset
+            var chosen: Pair<String, Long>? = null
+            for (abi in Build.SUPPORTED_ABIS) {
+                chosen = apkAssets.firstOrNull { (url, _) -> url.contains(abi, ignoreCase = true) }
+                if (chosen != null) break
             }
+            if (chosen == null) {
+                chosen = apkAssets.firstOrNull { (url, _) -> url.contains("universal", ignoreCase = true) }
+                    ?: apkAssets.firstOrNull { (url, _) ->
+                        !url.contains("arm64-v8a", ignoreCase = true) && !url.contains("armeabi-v7a", ignoreCase = true)
+                    }
+                    ?: apkAssets.firstOrNull()
+            }
+
+            val apkUrl = chosen?.first
+                ?: APK_URL_REGEX.find(body)?.value
+                ?: "$RAW_RELEASE_BASE/JioM3U-IPTV-v$versionName.apk"
+            val sizeBytes = chosen?.second ?: 0L
             return UpdateInfo(
                 versionName = versionName,
                 versionCode = 0,

@@ -1,0 +1,202 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build/publish (e.g. v1.16.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED_CERT_SHA256: ada5519d5b1373551c9989e0aa2d45386083a25d20db833f5d74cad3eb4111cb
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.8
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Ensure Android SDK 35
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" > /dev/null
+
+      - name: Download JioTV Go v3.22.0 binaries
+        run: |
+          J=app/src/main/jniLibs
+          mkdir -p "$J/arm64-v8a" "$J/armeabi-v7a"
+          gh release download v3.22.0 -R jiotv-go/jiotv_go -p jiotv_go-android-arm64 -O "$J/arm64-v8a/libjiotv_go.so"
+          gh release download v3.22.0 -R jiotv-go/jiotv_go -p jiotv_go-android5-armv7 -O "$J/armeabi-v7a/libjiotv_go.so"
+          chmod +x "$J/arm64-v8a/libjiotv_go.so" "$J/armeabi-v7a/libjiotv_go.so"
+
+      - name: Configure release signing
+        env:
+          KS: ${{ secrets.KEYSTORE_BASE64 }}
+          SP: ${{ secrets.STORE_PASSWORD }}
+          KA: ${{ secrets.KEY_ALIAS }}
+          KP: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KS" | base64 -d > app/release.jks
+          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$SP" "$KA" "$KP" > keystore.properties
+
+      - name: Build signed release APKs
+        run: gradle assembleRelease --no-daemon
+
+      - name: Verify APK signatures & prepare assets
+        id: prep
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          OUT_DIR=app/build/outputs/apk/release
+          mkdir -p dist
+
+          if [ -f "$OUT_DIR/app-universal-release.apk" ]; then
+            cp "$OUT_DIR/app-universal-release.apk" "dist/JioM3U-IPTV-${TAG}.apk"
+            cp "$OUT_DIR/app-arm64-v8a-release.apk" "dist/JioM3U-IPTV-${TAG}-arm64-v8a.apk"
+            cp "$OUT_DIR/app-armeabi-v7a-release.apk" "dist/JioM3U-IPTV-${TAG}-armeabi-v7a.apk"
+          else
+            cp "$OUT_DIR/app-release.apk" "dist/JioM3U-IPTV-${TAG}.apk"
+          fi
+
+          for apk in dist/*.apk; do
+            echo "=== Checking $apk ==="
+            CERT=$("$APKSIGNER" verify --print-certs "$apk" | awk '/SHA-256 digest:/ {print $NF}' | tr -d ':')
+            echo "SHA-256: $CERT"
+            if [ "$CERT" != "$EXPECTED_CERT_SHA256" ]; then
+              echo "ERROR: Signing certificate mismatch for $apk!"
+              exit 1
+            fi
+            "$AAPT2" dump badging "$apk" | head -n 1
+          done
+
+      - name: Generate release notes & latest.json
+        env:
+          RELEASE_TAG: ${{ steps.prep.outputs.tag }}
+        run: |
+          TAG_MSG=$(git tag -l --format='%(contents)' "$RELEASE_TAG" | sed '/^$/d' || true)
+          export TAG_MSG
+          python3 - <<'EOF'
+          import json, os, pathlib, re
+
+          tag = os.environ["RELEASE_TAG"]
+          ver = tag.lstrip("v")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          dl_base = f"https://github.com/{repo}/releases/download/{tag}"
+          rel_url = f"https://github.com/{repo}/releases/tag/{tag}"
+
+          gradle_txt = pathlib.Path("app/build.gradle.kts").read_text()
+          m_code = re.search(r"versionCode\s*=\s*(\d+)", gradle_txt)
+          version_code = int(m_code.group(1)) if m_code else 0
+
+          univ = pathlib.Path(f"dist/JioM3U-IPTV-{tag}.apk")
+          univ_size = univ.stat().st_size
+
+          abi_apks = {}
+          for abi in ("arm64-v8a", "armeabi-v7a"):
+              f = pathlib.Path(f"dist/JioM3U-IPTV-{tag}-{abi}.apk")
+              if f.exists():
+                  abi_apks[abi] = {
+                      "apkUrl": f"{dl_base}/{f.name}",
+                      "sizeBytes": f.stat().st_size,
+                  }
+
+          notes = os.environ.get("TAG_MSG", "").strip()
+          if not notes:
+              latest_path = pathlib.Path("release/latest.json")
+              if latest_path.exists():
+                  try:
+                      old = json.loads(latest_path.read_text())
+                      if old.get("versionName") == ver and old.get("notes"):
+                          notes = old["notes"]
+                  except Exception:
+                      pass
+          if not notes:
+              notes = f"Release {tag} (Build {version_code}) built & signed via GitHub Actions."
+
+          manifest = {
+              "versionName": ver,
+              "versionCode": version_code,
+              "apkUrl": f"{dl_base}/{univ.name}",
+              "releaseUrl": rel_url,
+              "sizeBytes": univ_size,
+              "notes": notes,
+          }
+          if abi_apks:
+              manifest["abiApks"] = abi_apks
+
+          pathlib.Path("/tmp/latest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+
+          lines = [
+              "## Direct Downloads",
+              f"- **Universal APK (all devices):** [{univ.name}]({dl_base}/{univ.name}) (`{univ_size:,}` bytes • `versionCode {version_code}`)",
+          ]
+          for abi, info in abi_apks.items():
+              name = info["apkUrl"].rsplit("/", 1)[-1]
+              lines.append(f"- **{abi} (smaller download):** [{name}]({info['apkUrl']}) (`{info['sizeBytes']:,}` bytes)")
+          lines += [
+              "",
+              "> Users on older versions can update directly inside **Settings → Check for Updates**.",
+              "",
+              "## Changes",
+              notes,
+              "",
+              "> **Note:** Built & signature-verified via GitHub Actions on Ubuntu; not runtime-tested on a physical Android device.",
+          ]
+          pathlib.Path("/tmp/release_notes.md").write_text("\n".join(lines) + "\n")
+          EOF
+
+      - name: Publish GitHub Release
+        env:
+          RELEASE_TAG: ${{ steps.prep.outputs.tag }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/*.apk --clobber
+            gh release edit "$RELEASE_TAG" --notes-file /tmp/release_notes.md
+          else
+            gh release create "$RELEASE_TAG" dist/*.apk --title "JioM3U IPTV $RELEASE_TAG" --notes-file /tmp/release_notes.md
+          fi
+
+      - name: Update release/latest.json on main
+        env:
+          RELEASE_TAG: ${{ steps.prep.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          mkdir -p release
+          cp /tmp/latest.json release/latest.json
+          git add release/latest.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update latest.json for $RELEASE_TAG [skip ci]"
+            git push origin main
+          fi
+
+      - name: Cleanup signing files
+        if: always()
+        run: rm -f app/release.jks keystore.properties
