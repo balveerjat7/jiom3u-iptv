@@ -28,14 +28,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -65,7 +71,9 @@ import com.jiom3u.app.model.EpgProgram
 import com.jiom3u.app.ui.ActivePlayback
 import com.jiom3u.app.ui.theme.AccentCyan
 import com.jiom3u.app.ui.theme.AccentLive
+import com.jiom3u.app.ui.theme.BgCard
 import com.jiom3u.app.ui.theme.BorderSubtle
+import com.jiom3u.app.ui.theme.TextMuted
 import com.jiom3u.app.ui.theme.TextPrimary
 import com.jiom3u.app.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
@@ -80,13 +88,15 @@ fun HomeMiniPlayer(
     onExpand: () -> Unit,
     onClose: () -> Unit,
     onSwipeChannel: (Int) -> Unit,
+    onEnterPip: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showControls by remember { mutableStateOf(true) }
+    var showAudioMenu by remember { mutableStateOf(false) }
     var dragDx by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(showControls, playback.channel.id) {
-        if (showControls) {
+    LaunchedEffect(showControls, showAudioMenu, playback.channel.id) {
+        if (showControls && !showAudioMenu) {
             delay(3800)
             showControls = false
         }
@@ -250,7 +260,7 @@ fun HomeMiniPlayer(
                     }
                 }
 
-                // Bottom bar with Mute + Fullscreen expand button
+                // Bottom bar with Mute + Audio Track + PiP + Fullscreen expand buttons
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -271,26 +281,145 @@ fun HomeMiniPlayer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        IconButton(onClick = { playerState.toggleMute() }, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                if (playerState.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = "Mute",
-                                tint = if (playerState.isMuted) AccentLive else Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                         Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(AccentCyan.copy(alpha = 0.22f))
-                                .border(1.dp, AccentCyan.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                                .clickable { onExpand() }
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Icon(Icons.Default.Fullscreen, contentDescription = "Fullscreen", tint = AccentCyan, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(3.dp))
-                            Text("Full", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            IconButton(onClick = { playerState.toggleMute() }, modifier = Modifier.size(32.dp)) {
+                                Icon(
+                                    if (playerState.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                    contentDescription = "Mute",
+                                    tint = if (playerState.isMuted) AccentLive else Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Box {
+                                IconButton(
+                                    onClick = { showAudioMenu = true },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Audiotrack,
+                                        contentDescription = "Audio track",
+                                        tint = if (playerState.selectedAudioId != null) AccentCyan else Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showAudioMenu,
+                                    onDismissRequest = { showAudioMenu = false },
+                                    modifier = Modifier.background(BgCard)
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (playerState.isMuted) "Unmute Audio" else "Mute Audio",
+                                                color = TextPrimary,
+                                                fontSize = 13.sp
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                if (playerState.isMuted) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                                contentDescription = null,
+                                                tint = if (playerState.isMuted) AccentCyan else TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            playerState.toggleMute()
+                                            showAudioMenu = false
+                                        }
+                                    )
+                                    HorizontalDivider(color = BorderSubtle)
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Auto (Default)",
+                                                color = if (playerState.selectedAudioId == null) AccentCyan else TextPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (playerState.selectedAudioId == null) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            if (playerState.selectedAudioId == null) {
+                                                Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                            }
+                                        },
+                                        onClick = {
+                                            playerState.selectAudioAuto()
+                                            showAudioMenu = false
+                                        }
+                                    )
+                                    if (playerState.audioTracks.isEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("No extra audio tracks", color = TextMuted, fontSize = 12.sp) },
+                                            enabled = false,
+                                            onClick = { }
+                                        )
+                                    } else {
+                                        playerState.audioTracks.forEach { track ->
+                                            val isSelected = playerState.selectedAudioId == track.id
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        track.label,
+                                                        color = if (isSelected) AccentCyan else TextPrimary,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                trailingIcon = {
+                                                    if (isSelected) {
+                                                        Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                                    }
+                                                },
+                                                onClick = {
+                                                    playerState.selectAudio(track)
+                                                    showAudioMenu = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        showAudioMenu = false
+                                        onEnterPip()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.PictureInPictureAlt, contentDescription = "Picture in Picture", tint = Color.White, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("PiP", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(AccentCyan.copy(alpha = 0.22f))
+                                    .border(1.dp, AccentCyan.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                                    .clickable { onExpand() }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Fullscreen, contentDescription = "Fullscreen", tint = AccentCyan, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("Full", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }

@@ -1,17 +1,27 @@
 package com.jiom3u.app
 
 import android.Manifest
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -20,6 +30,8 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -28,6 +40,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,22 +50,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import com.jiom3u.app.model.Channel
 import com.jiom3u.app.ui.MainViewModel
 import com.jiom3u.app.ui.components.ChannelEditDialog
 import com.jiom3u.app.ui.components.EnterChannelPinDialog
 import com.jiom3u.app.ui.components.JioOtpLoginDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.runtime.DisposableEffect
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jiom3u.app.ui.components.SetPinDialog
 import com.jiom3u.app.ui.components.UpdateDialog
 import com.jiom3u.app.ui.player.HomeMiniPlayer
 import com.jiom3u.app.ui.player.PlayerScreen
+import com.jiom3u.app.ui.player.SharedPlayerState
 import com.jiom3u.app.ui.player.rememberSharedPlayerState
 import com.jiom3u.app.ui.screens.EpgScreen
 import com.jiom3u.app.ui.screens.HomeScreen
@@ -67,8 +84,26 @@ import com.jiom3u.app.ui.theme.JioM3UTheme
 import com.jiom3u.app.ui.theme.TextMuted
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        private const val ACTION_PIP_PREV = "com.jiom3u.app.PIP_PREV"
+        private const val ACTION_PIP_NEXT = "com.jiom3u.app.PIP_NEXT"
+        private const val REQ_PIP_PREV = 1001
+        private const val REQ_PIP_NEXT = 1002
+    }
+
     private val viewModel: MainViewModel by viewModels()
     private var isInPipModeState = mutableStateOf(false)
+    private var isPlayerPlayingForPip = false
+    private var pipReceiverRegistered = false
+
+    private val pipActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                ACTION_PIP_PREV -> viewModel.playAdjacentChannel(-1)
+                ACTION_PIP_NEXT -> viewModel.playAdjacentChannel(+1)
+            }
+        }
+    }
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -76,6 +111,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val pipFilter = IntentFilter().apply {
+            addAction(ACTION_PIP_PREV)
+            addAction(ACTION_PIP_NEXT)
+        }
+        ContextCompat.registerReceiver(this, pipActionReceiver, pipFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        pipReceiverRegistered = true
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -139,7 +181,7 @@ class MainActivity : ComponentActivity() {
                 var pendingProtectedChannel by remember { mutableStateOf<Channel?>(null) }
                 var showSetPinDialog by remember { mutableStateOf(false) }
 
-                // Keep ONE shared ExoPlayer alive across Home mini-player <-> Fullscreen PlayerScreen!
+                // Keep ONE shared ExoPlayer alive across Live TV mini-player, Guide mini-player, PiP, and Fullscreen!
                 val sharedPlayerState = activePlayback?.let { pb ->
                     rememberSharedPlayerState(
                         context = this@MainActivity,
@@ -149,9 +191,20 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // Reset orientation to portrait when returning to Home / leaving fullscreen
-                LaunchedEffect(isPlayerFullscreen, activePlayback != null) {
-                    if (!isPlayerFullscreen) {
+                // Keep PiP auto-enter params synced with playback state on Android 8+/12+
+                val pipPlaying = activePlayback != null && sharedPlayerState?.isPlaying == true
+                LaunchedEffect(activePlayback?.channel?.id, pipPlaying) {
+                    isPlayerPlayingForPip = pipPlaying
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        runCatching {
+                            setPictureInPictureParams(buildPipParams(autoEnter = pipPlaying && !isLocked && !showSetupWizard))
+                        }
+                    }
+                }
+
+                // Reset orientation to portrait when returning to Home / Guide / leaving fullscreen
+                LaunchedEffect(isPlayerFullscreen, activePlayback != null, inPip) {
+                    if (!isPlayerFullscreen && !inPip) {
                         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                     }
                 }
@@ -165,6 +218,25 @@ class MainActivity : ComponentActivity() {
                         viewModel.playChannel(ch)
                     }
                 }
+
+                val inlinePlayerSlot: (@Composable () -> Unit)? =
+                    if (activePlayback != null && sharedPlayerState != null) {
+                        {
+                            val pb = activePlayback!!
+                            val curProg = remember(pb.channel.id, nowPlaying) {
+                                viewModel.repository.getCurrentProgramFor(pb.channel, nowPlaying)
+                            }
+                            HomeMiniPlayer(
+                                playback = pb,
+                                playerState = sharedPlayerState,
+                                currentProgram = curProg,
+                                onExpand = { viewModel.enterFullscreen() },
+                                onClose = { viewModel.closePlayer() },
+                                onSwipeChannel = { delta -> viewModel.playAdjacentChannel(delta) },
+                                onEnterPip = { enterPlayerPip() }
+                            )
+                        }
+                    } else null
 
                 LaunchedEffect(Unit) {
                     viewModel.messages.collect { msg ->
@@ -196,6 +268,10 @@ class MainActivity : ComponentActivity() {
                         }
                     )
 
+                    inPip && activePlayback != null && sharedPlayerState != null -> {
+                        PipVideoSurface(playerState = sharedPlayerState)
+                    }
+
                     activePlayback != null && sharedPlayerState != null && isPlayerFullscreen -> {
                         val pb = activePlayback!!
                         val currentProg = remember(pb.channel.id, nowPlaying) {
@@ -222,10 +298,7 @@ class MainActivity : ComponentActivity() {
                             onEditChannel = { editingChannel = it },
                             defaultAspectRatio = settings.defaultAspectRatio,
                             isInPipMode = inPip,
-                            onMinimize = {
-                                selectedTab = 0
-                                viewModel.exitFullscreen()
-                            },
+                            onMinimize = { viewModel.exitFullscreen() },
                             onSelectChannel = { openChannelWithGuard(it) },
                             onRecallLastChannel = { viewModel.recallLastChannel() },
                             onSwipeChannel = { delta -> viewModel.playAdjacentChannel(delta) },
@@ -317,22 +390,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenJioLogin = { showJioLogin = true },
                                     onLoadFreeChannels = { viewModel.loadDefaultFreePlaylists(silent = false) },
                                     onOpenPlaylists = { selectedTab = 2 },
-                                    inlinePlayerSlot = if (activePlayback != null && sharedPlayerState != null) {
-                                        {
-                                            val pb = activePlayback!!
-                                            val curProg = remember(pb.channel.id, nowPlaying) {
-                                                viewModel.repository.getCurrentProgramFor(pb.channel, nowPlaying)
-                                            }
-                                            HomeMiniPlayer(
-                                                playback = pb,
-                                                playerState = sharedPlayerState,
-                                                currentProgram = curProg,
-                                                onExpand = { viewModel.enterFullscreen() },
-                                                onClose = { viewModel.closePlayer() },
-                                                onSwipeChannel = { delta -> viewModel.playAdjacentChannel(delta) }
-                                            )
-                                        }
-                                    } else null
+                                    inlinePlayerSlot = inlinePlayerSlot
                                 )
 
                                 1 -> EpgScreen(
@@ -348,7 +406,8 @@ class MainActivity : ComponentActivity() {
                                     upcomingLookup = { ch, map, now -> viewModel.repository.getUpcomingProgramsFor(ch, map, now) },
                                     onPrefetchExtendedEpg = { ch -> viewModel.prefetchExtendedEpgFor(ch) },
                                     onRefreshGuide = { list -> viewModel.refreshGuideFor(list) },
-                                    onPlayLive = { openChannelWithGuard(it, switchToHome = true) }
+                                    onPlayLive = { openChannelWithGuard(it, switchToHome = false) },
+                                    inlinePlayerSlot = inlinePlayerSlot
                                 )
 
                                 2 -> PlaylistsScreen(
@@ -451,17 +510,91 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun buildPipParams(autoEnter: Boolean): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val prevIntent = Intent(ACTION_PIP_PREV).setPackage(packageName)
+        val nextIntent = Intent(ACTION_PIP_NEXT).setPackage(packageName)
+        val prevPending = PendingIntent.getBroadcast(this, REQ_PIP_PREV, prevIntent, flags)
+        val nextPending = PendingIntent.getBroadcast(this, REQ_PIP_NEXT, nextIntent, flags)
+        val prevAction = RemoteAction(
+            android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+            "Previous",
+            "Previous channel",
+            prevPending
+        )
+        val nextAction = RemoteAction(
+            android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_next),
+            "Next",
+            "Next channel",
+            nextPending
+        )
+        builder.setActions(listOf(prevAction, nextAction))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoEnter)
+        }
+        return builder.build()
+    }
+
     private fun enterPlayerPip() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val params = PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(16, 9))
-                .build()
-            runCatching { enterPictureInPictureMode(params) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && viewModel.activePlayback.value != null) {
+            runCatching { enterPictureInPictureMode(buildPipParams(autoEnter = isPlayerPlayingForPip)) }
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !isInPipModeState.value &&
+            !isFinishing &&
+            viewModel.activePlayback.value != null &&
+            isPlayerPlayingForPip &&
+            !viewModel.isLocked.value &&
+            !viewModel.showSetupWizard.value
+        ) {
+            enterPlayerPip()
         }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipModeState.value = isInPictureInPictureMode
+    }
+
+    override fun onDestroy() {
+        if (pipReceiverRegistered) {
+            runCatching { unregisterReceiver(pipActionReceiver) }
+            pipReceiverRegistered = false
+        }
+        super.onDestroy()
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun PipVideoSurface(playerState: SharedPlayerState) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    player = playerState.exoPlayer
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    keepScreenOn = true
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                }
+            },
+            update = { view ->
+                if (view.player !== playerState.exoPlayer) {
+                    view.player = playerState.exoPlayer
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }

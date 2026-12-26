@@ -80,9 +80,9 @@ import java.util.Date
 import java.util.Locale
 
 private const val HORIZON_HOURS = 36
-private const val DP_PER_MINUTE = 3.0f // 180.dp per hour
+private const val DP_PER_MINUTE = 4.0f // 240.dp per hour
 private val CHANNEL_COL_WIDTH = 110.dp
-private val ROW_HEIGHT = 68.dp
+private val ROW_HEIGHT = 84.dp
 private val HEADER_HEIGHT = 38.dp
 private val JUMP_HOURS = listOf(0, 6, 12, 18, 24, 36)
 
@@ -100,7 +100,8 @@ fun EpgScreen(
     upcomingLookup: (Channel, Map<String, List<EpgProgram>>, Long) -> List<EpgProgram>,
     onPrefetchExtendedEpg: (Channel) -> Unit,
     onRefreshGuide: (List<Channel>) -> Unit,
-    onPlayLive: (Channel) -> Unit
+    onPlayLive: (Channel) -> Unit,
+    inlinePlayerSlot: (@Composable () -> Unit)? = null
 ) {
     // Anchor timeline strictly at LIVE NOW (no past programs shown before Live)
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -198,6 +199,9 @@ fun EpgScreen(
                 Icon(Icons.Default.Refresh, contentDescription = "Refresh 36h Guide", tint = AccentCyan)
             }
         }
+
+        // Docked inline mini-player right at top of Guide (just like Live TV tab)
+        inlinePlayerSlot?.invoke()
 
         // Category + Language Dropdown Filter Bar
         Row(
@@ -587,42 +591,44 @@ fun EpgScreen(
                                                     shape = RoundedCornerShape(8.dp)
                                                 )
                                                 .clickable { selectedProgramPair = ch to prog }
-                                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                .padding(horizontal = 8.dp, vertical = 5.dp),
                                             verticalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                if (isLive) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .clip(RoundedCornerShape(3.dp))
-                                                            .background(AccentLive)
-                                                            .padding(horizontal = 3.dp, vertical = 1.dp)
-                                                    ) {
-                                                        Text("LIVE", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                prog.title,
+                                                color = TextPrimary,
+                                                fontSize = 11.5.sp,
+                                                lineHeight = 13.5.sp,
+                                                fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    if (isLive) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(3.dp))
+                                                                .background(AccentLive)
+                                                                .padding(horizontal = 3.5.dp, vertical = 0.5.dp)
+                                                        ) {
+                                                            Text("LIVE", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                                                        }
                                                     }
+                                                    Text(
+                                                        timeLabel,
+                                                        color = if (isLive) AccentCyan else TextSecondary,
+                                                        fontSize = 9.5.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                 }
-                                                Text(
-                                                    prog.title,
-                                                    color = TextPrimary,
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            Column {
-                                                Text(
-                                                    timeLabel,
-                                                    color = if (isLive) AccentCyan else TextSecondary,
-                                                    fontSize = 9.5.sp,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
                                                 if (isLive) {
-                                                    Spacer(Modifier.height(2.dp))
+                                                    Spacer(Modifier.height(2.5.dp))
                                                     LinearProgressIndicator(
                                                         progress = { prog.progressAt(nowMs) },
                                                         modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),

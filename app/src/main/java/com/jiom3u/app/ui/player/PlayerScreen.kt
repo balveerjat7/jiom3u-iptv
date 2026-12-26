@@ -41,7 +41,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -55,7 +54,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.HighQuality
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
@@ -112,7 +110,6 @@ import com.jiom3u.app.model.Channel
 import com.jiom3u.app.model.EpgProgram
 import com.jiom3u.app.model.JioTvQuality
 import com.jiom3u.app.ui.ActivePlayback
-import com.jiom3u.app.ui.components.CatchupScheduleDialog
 import com.jiom3u.app.ui.theme.AccentCyan
 import com.jiom3u.app.ui.theme.AccentIndigo
 import com.jiom3u.app.ui.theme.AccentLive
@@ -177,9 +174,6 @@ fun PlayerScreen(
     var showChannelDrawer by remember { mutableStateOf(false) }
     var showResolutionMenu by remember { mutableStateOf(false) }
     var showAudioMenu by remember { mutableStateOf(false) }
-    var showScheduleDialog by remember { mutableStateOf(false) }
-    var schedulePrograms by remember(playback.channel.id) { mutableStateOf<List<EpgProgram>>(emptyList()) }
-    var scheduleLoading by remember { mutableStateOf(false) }
     var aspectRatio by remember { mutableStateOf(defaultAspectRatio) }
 
     // Swipe HUD state
@@ -584,23 +578,6 @@ fun PlayerScreen(
                             }
                         }
 
-                        if (previousChannel != null) {
-                            IconButton(onClick = onRecallLastChannel) {
-                                Icon(Icons.Default.History, contentDescription = "Previous watched channel", tint = AccentCyan)
-                            }
-                        }
-                        IconButton(
-                            onClick = {
-                                showScheduleDialog = true
-                                scheduleLoading = true
-                                coroutineScope.launch {
-                                    schedulePrograms = onLoadSchedule(channel, 0)
-                                    scheduleLoading = false
-                                }
-                            }
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = "Channel guide", tint = Color.White)
-                        }
                         IconButton(onClick = { onEditChannel(channel) }) {
                             Icon(Icons.Default.Edit, contentDescription = "Channel settings", tint = Color.White)
                         }
@@ -905,16 +882,6 @@ fun PlayerScreen(
                     showChannelDrawer = false
                     onSelectChannel(ch)
                 }
-            )
-        }
-
-        if (showScheduleDialog && !isInPipMode) {
-            CatchupScheduleDialog(
-                channel = channel,
-                programs = schedulePrograms,
-                loading = scheduleLoading,
-                onDismiss = { showScheduleDialog = false },
-                onPlayCatchup = { prog -> onPlayCatchup(channel, prog) }
             )
         }
     }
