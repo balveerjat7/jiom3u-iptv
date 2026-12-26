@@ -27,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -34,16 +36,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,8 +64,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jiom3u.app.data.ProgramReminderManager
 import com.jiom3u.app.model.Channel
 import com.jiom3u.app.model.EpgProgram
+import com.jiom3u.app.ui.theme.AccentAmber
 import com.jiom3u.app.ui.theme.AccentCyan
 import com.jiom3u.app.ui.theme.AccentIndigo
 import com.jiom3u.app.ui.theme.AccentLive
@@ -119,8 +126,12 @@ fun EpgScreen(
     onPrefetchExtendedEpg: (Channel) -> Unit,
     onRefreshGuide: (List<Channel>) -> Unit,
     onPlayLive: (Channel) -> Unit,
+    reminders: List<com.jiom3u.app.model.ProgramReminder> = emptyList(),
+    onSetReminder: (Channel, EpgProgram, Int) -> Unit = { _, _, _ -> },
+    onCancelReminder: (String) -> Unit = {},
     inlinePlayerSlot: (@Composable () -> Unit)? = null
 ) {
+    val reminderById = remember(reminders) { reminders.associateBy { it.id } }
     // Anchor timeline strictly at LIVE NOW (no past programs shown before Live)
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -595,6 +606,9 @@ fun EpgScreen(
                                         val isUltraNarrow = cardWidthDp < 58.dp
                                         val isNarrow = cardWidthDp < 92.dp
                                         val timeLabel = formatCompactRange(prog.startMs, prog.endMs, currentDayOfYear, dayFmt)
+                                        val hasReminder = !isLive && reminderById.containsKey(
+                                            ProgramReminderManager.buildReminderId(ch.id, prog.startMs)
+                                        )
 
                                         Column(
                                             modifier = Modifier
@@ -604,11 +618,19 @@ fun EpgScreen(
                                                 .padding(vertical = 4.dp)
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .background(
-                                                    if (isLive) AccentCyan.copy(alpha = 0.17f) else BgElevated.copy(alpha = 0.86f)
+                                                    when {
+                                                        isLive -> AccentCyan.copy(alpha = 0.17f)
+                                                        hasReminder -> AccentAmber.copy(alpha = 0.14f)
+                                                        else -> BgElevated.copy(alpha = 0.86f)
+                                                    }
                                                 )
                                                 .border(
-                                                    width = if (isLive) 1.2.dp else 0.7.dp,
-                                                    color = if (isLive) AccentCyan else BorderSubtle,
+                                                    width = if (isLive || hasReminder) 1.2.dp else 0.7.dp,
+                                                    color = when {
+                                                        isLive -> AccentCyan
+                                                        hasReminder -> AccentAmber.copy(alpha = 0.85f)
+                                                        else -> BorderSubtle
+                                                    },
                                                     shape = RoundedCornerShape(8.dp)
                                                 )
                                                 .clickable { selectedProgramPair = ch to prog }
@@ -702,10 +724,17 @@ fun EpgScreen(
                                                             ) {
                                                                 Text("LIVE", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                                             }
+                                                        } else if (hasReminder) {
+                                                            Icon(
+                                                                Icons.Default.NotificationsActive,
+                                                                contentDescription = "Reminder set",
+                                                                tint = AccentAmber,
+                                                                modifier = Modifier.size(11.dp)
+                                                            )
                                                         }
                                                         Text(
                                                             timeLabel,
-                                                            color = if (isLive) AccentCyan else TextSecondary,
+                                                            color = if (isLive) AccentCyan else if (hasReminder) AccentAmber else TextSecondary,
                                                             fontSize = 9.5.sp,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis
@@ -744,7 +773,12 @@ fun EpgScreen(
 
     selectedProgramPair?.let { (ch, prog) ->
         val isLive = prog.isLiveAt(nowMs)
+        val isUpcoming = !isLive && prog.startMs > nowMs
         val durationMin = ((prog.endMs - prog.startMs) / 60_000L).coerceAtLeast(1L)
+        val existingReminder = reminderById[ProgramReminderManager.buildReminderId(ch.id, prog.startMs)]
+        var selectedLead by remember(ch.id, prog.startMs) {
+            mutableIntStateOf(existingReminder?.leadMinutes ?: 5)
+        }
         AlertDialog(
             onDismissRequest = { selectedProgramPair = null },
             containerColor = BgCard,
@@ -770,6 +804,61 @@ fun EpgScreen(
                         Text(prog.description, color = TextSecondary, fontSize = 13.sp)
                     } else {
                         Text("Upcoming broadcast on ${ch.name}.", color = TextMuted, fontSize = 12.5.sp)
+                    }
+
+                    if (isUpcoming) {
+                        HorizontalDivider(color = BorderSubtle.copy(alpha = 0.6f))
+                        if (existingReminder != null) {
+                            val leadText = if (existingReminder.leadMinutes <= 0) "at start" else "${existingReminder.leadMinutes} min before"
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = AccentAmber,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    "Reminder active ($leadText)",
+                                    color = AccentAmber,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onCancelReminder(existingReminder.id)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = null, tint = AccentLive, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Cancel Reminder", color = AccentLive, fontWeight = FontWeight.SemiBold)
+                            }
+                        } else {
+                            Text("Notify me:", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(0 to "At start", 5 to "5m before", 15 to "15m before").forEach { (mins, label) ->
+                                    FilterChip(
+                                        selected = selectedLead == mins,
+                                        onClick = { selectedLead = mins },
+                                        label = { Text(label, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onSetReminder(ch, prog, selectedLead)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.NotificationsNone, contentDescription = null, tint = AccentAmber, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Set Reminder", color = AccentAmber, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
                 }
             },

@@ -171,6 +171,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val showSetupWizard: StateFlow<Boolean> = _showSetupWizard.asStateFlow()
 
     val updateManager = app.updateManager
+    val reminderManager = app.programReminderManager
+    val reminders: StateFlow<List<com.jiom3u.app.model.ProgramReminder>> = reminderManager.reminders
+
+    private var autoResumedOnce = false
 
     private val _availableUpdate = MutableStateFlow<com.jiom3u.app.data.UpdateInfo?>(null)
     val availableUpdate: StateFlow<com.jiom3u.app.data.UpdateInfo?> = _availableUpdate.asStateFlow()
@@ -447,6 +451,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         quality: JioTvQuality = settingsStore.current.jioDefaultQuality,
         forceFullscreen: Boolean? = null
     ) {
+        autoResumedOnce = true
         val prev = _activePlayback.value?.channel
         if (prev != null && prev.id != channel.id) {
             _previousChannel.value = prev
@@ -466,6 +471,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repository.prefetchJioChannelEpg(channel.jioChannelId)
             }
         }
+    }
+
+    fun tryAutoResumeLastChannel() {
+        if (autoResumedOnce) return
+        if (!settingsStore.current.autoResumeLastChannel) return
+        if (_activePlayback.value != null) {
+            autoResumedOnce = true
+            return
+        }
+        viewModelScope.launch {
+            cacheLoaded.first { it }
+            if (autoResumedOnce || _activePlayback.value != null || !settingsStore.current.autoResumeLastChannel) {
+                return@launch
+            }
+            val lastChannel = allChannels.value
+                .filter { !it.isHidden && it.lastPlayedAt > 0L }
+                .maxByOrNull { it.lastPlayedAt }
+            if (lastChannel == null) {
+                autoResumedOnce = true
+                return@launch
+            }
+            if (lastChannel.isProtected && settingsStore.current.pinHash.isNotBlank() && !_protectionUnlocked.value) {
+                autoResumedOnce = true
+                return@launch
+            }
+            if (lastChannel.isJioChannel) {
+                awaitJioServerReady(timeoutMs = 8_000L)
+            }
+            if (!autoResumedOnce && _activePlayback.value == null) {
+                playChannel(lastChannel)
+                emitMessage("Resumed ${lastChannel.name}")
+            }
+        }
+    }
+
+    suspend fun findChannelByIdAfterLoad(channelId: String): Channel? {
+        cacheLoaded.first { it }
+        return allChannels.value.firstOrNull { it.id == channelId }
+    }
+
+    fun setProgramReminder(channel: Channel, program: EpgProgram, leadMinutes: Int = 5) {
+        reminderManager.scheduleReminder(channel, program, leadMinutes)
+            .onSuccess {
+                val leadText = if (leadMinutes <= 0) "at start" else "${leadMinutes}m before"
+                emitMessage("Reminder set for ${program.title} ($leadText)")
+            }
+            .onFailure {
+                emitMessage(it.message ?: "Could not set reminder")
+            }
+    }
+
+    fun cancelProgramReminder(reminderId: String) {
+        reminderManager.cancelReminder(reminderId)
+        emitMessage("Reminder cancelled")
+    }
+
+    fun clearAllReminders() {
+        reminderManager.clearAll()
+        emitMessage("All reminders cleared")
     }
 
     fun recallLastChannel(): Channel? {

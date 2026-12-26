@@ -116,6 +116,19 @@ enum class AppThemeMode(val label: String, val subtitle: String) {
 }
 
 @Serializable
+data class ProgramReminder(
+    val id: String,
+    val channelId: String,
+    val channelName: String,
+    val programTitle: String,
+    val startMs: Long,
+    val endMs: Long,
+    val leadMinutes: Int = 5
+) {
+    val triggerAtMs: Long get() = startMs - leadMinutes * 60_000L
+}
+
+@Serializable
 data class AppSettings(
     val jioUseRemoteServer: Boolean = false,
     val jioRemoteServerUrl: String = "",
@@ -129,6 +142,7 @@ data class AppSettings(
     val jioHideSubscriptionChannels: Boolean = false,
     val defaultAspectRatio: AspectRatioMode = AspectRatioMode.FIT,
     val autoReconnect: Boolean = true,
+    val autoResumeLastChannel: Boolean = false,
     val customUserAgent: String = "",
     val preferGridView: Boolean = false,
     val pinLockEnabled: Boolean = false,

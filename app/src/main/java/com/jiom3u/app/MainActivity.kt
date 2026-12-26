@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
     private var activePlayerStateRef: SharedPlayerState? = null
     private var pipDismissRunnable: Runnable? = null
     private var pipReceiverRegistered = false
+    private val pendingReminderChannelId = mutableStateOf<String?>(null)
 
     private val pipActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -118,8 +119,23 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractReminderChannel(intent)
+    }
+
+    private fun extractReminderChannel(intent: Intent?) {
+        val chId = intent?.getStringExtra(com.jiom3u.app.data.ProgramReminderManager.EXTRA_REMINDER_CHANNEL_ID)
+        if (!chId.isNullOrBlank()) {
+            pendingReminderChannelId.value = chId
+            intent.removeExtra(com.jiom3u.app.data.ProgramReminderManager.EXTRA_REMINDER_CHANNEL_ID)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        extractReminderChannel(intent)
 
         val pipFilter = IntentFilter().apply {
             addAction(ACTION_PIP_PREV)
@@ -173,6 +189,8 @@ class MainActivity : ComponentActivity() {
                 val updateStatusText by viewModel.updateStatusText.collectAsState()
                 val deadCheckState by viewModel.deadCheckState.collectAsState()
                 val showDeadCheckDialog by viewModel.showDeadCheckDialog.collectAsState()
+                val reminders by viewModel.reminders.collectAsState()
+                val reminderTargetId by pendingReminderChannelId
                 var canInstallPackages by remember { mutableStateOf(viewModel.updateManager.canInstallPackages()) }
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
@@ -192,6 +210,27 @@ class MainActivity : ComponentActivity() {
                 var editingChannel by remember { mutableStateOf<Channel?>(null) }
                 var pendingProtectedChannel by remember { mutableStateOf<Channel?>(null) }
                 var showSetPinDialog by remember { mutableStateOf(false) }
+
+                // Deep-link from a Program Reminder notification, or auto-resume last watched channel
+                LaunchedEffect(reminderTargetId, isLocked, showSetupWizard) {
+                    if (isLocked || showSetupWizard) return@LaunchedEffect
+                    val targetId = reminderTargetId
+                    if (!targetId.isNullOrBlank()) {
+                        val ch = viewModel.findChannelByIdAfterLoad(targetId)
+                        pendingReminderChannelId.value = null
+                        if (ch != null) {
+                            val needsPin = ch.isProtected && settings.pinHash.isNotBlank() && !protectionUnlocked
+                            if (needsPin) {
+                                pendingProtectedChannel = ch
+                            } else {
+                                selectedTab = 0
+                                viewModel.playChannel(ch)
+                            }
+                        }
+                    } else {
+                        viewModel.tryAutoResumeLastChannel()
+                    }
+                }
 
                 // Keep ONE shared ExoPlayer + MediaSession alive across Live TV mini-player, Guide mini-player, PiP, and Fullscreen!
                 val activeProgramTitle = remember(activePlayback?.channel?.id, nowPlaying) {
@@ -438,6 +477,9 @@ class MainActivity : ComponentActivity() {
                                     onPrefetchExtendedEpg = { ch -> viewModel.prefetchExtendedEpgFor(ch) },
                                     onRefreshGuide = { list -> viewModel.refreshGuideFor(list) },
                                     onPlayLive = { openChannelWithGuard(it, switchToHome = false) },
+                                    reminders = reminders,
+                                    onSetReminder = { ch, prog, lead -> viewModel.setProgramReminder(ch, prog, lead) },
+                                    onCancelReminder = { id -> viewModel.cancelProgramReminder(id) },
                                     inlinePlayerSlot = inlinePlayerSlot
                                 )
 
@@ -478,7 +520,10 @@ class MainActivity : ComponentActivity() {
                                     onClearPin = { viewModel.clearPin() },
                                     onUnhideChannel = { viewModel.unhideChannel(it) },
                                     onResetEdits = { viewModel.resetAllEdits() },
-                                    onOpenSetup = { viewModel.openSetupWizard() }
+                                    onOpenSetup = { viewModel.openSetupWizard() },
+                                    reminders = reminders,
+                                    onCancelReminder = { id -> viewModel.cancelProgramReminder(id) },
+                                    onClearAllReminders = { viewModel.clearAllReminders() }
                                 )
                             }
                         }

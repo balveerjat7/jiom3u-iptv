@@ -5,6 +5,7 @@ import com.jiom3u.app.data.AppLogger
 import com.jiom3u.app.data.AppUpdateManager
 import com.jiom3u.app.data.ChannelDatabase
 import com.jiom3u.app.data.PlaylistRepository
+import com.jiom3u.app.data.ProgramReminderManager
 import com.jiom3u.app.data.SettingsStore
 import com.jiom3u.app.data.XtreamClient
 import com.jiom3u.app.server.JioTvApiClient
@@ -28,6 +29,8 @@ class JioM3UApp : Application() {
     lateinit var repository: PlaylistRepository
         private set
     lateinit var updateManager: AppUpdateManager
+        private set
+    lateinit var programReminderManager: ProgramReminderManager
         private set
 
     override fun onCreate() {
@@ -54,5 +57,6 @@ class JioM3UApp : Application() {
             httpClient = httpClient
         )
         updateManager = AppUpdateManager(this, httpClient)
+        programReminderManager = ProgramReminderManager(this)
     }
 }

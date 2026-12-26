@@ -96,7 +96,10 @@ fun SettingsScreen(
     onClearPin: () -> Unit,
     onUnhideChannel: (Channel) -> Unit,
     onResetEdits: () -> Unit,
-    onOpenSetup: () -> Unit = {}
+    onOpenSetup: () -> Unit = {},
+    reminders: List<com.jiom3u.app.model.ProgramReminder> = emptyList(),
+    onCancelReminder: (String) -> Unit = {},
+    onClearAllReminders: () -> Unit = {}
 ) {
     var remoteUrlDraft by remember(settings.jioRemoteServerUrl) { mutableStateOf(settings.jioRemoteServerUrl) }
     var portDraft by remember(settings.jioPort) { mutableStateOf(settings.jioPort.toString()) }
@@ -339,6 +342,12 @@ fun SettingsScreen(
                     checked = settings.autoReconnect,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(autoReconnect = v) } }
                 )
+                SwitchRow(
+                    title = "Auto-play last channel",
+                    subtitle = "Automatically resume your last watched channel when opening the app",
+                    checked = settings.autoResumeLastChannel,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(autoResumeLastChannel = v) } }
+                )
                 OutlinedTextField(
                     value = uaDraft,
                     onValueChange = { uaDraft = it },
@@ -350,6 +359,42 @@ fun SettingsScreen(
                     onClick = { onUpdateSettings { it.copy(customUserAgent = uaDraft.trim()) } },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Save User-Agent") }
+            }
+        }
+
+        if (reminders.isNotEmpty()) {
+            item {
+                SectionCard("Upcoming Reminders (${reminders.size})") {
+                    val fmt = remember {
+                        java.text.SimpleDateFormat("EEE h:mm a", java.util.Locale.getDefault())
+                    }
+                    reminders.take(8).forEach { r ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(r.programTitle, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val leadText = if (r.leadMinutes <= 0) "at start" else "${r.leadMinutes}m before"
+                                Text(
+                                    "${r.channelName} • ${fmt.format(java.util.Date(r.startMs))} ($leadText)",
+                                    color = TextMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            TextButton(onClick = { onCancelReminder(r.id) }) {
+                                Text("Cancel", color = AccentLive, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onClearAllReminders,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Clear All Reminders", color = AccentLive) }
+                }
             }
         }
 
