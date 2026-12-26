@@ -17,6 +17,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -69,30 +70,59 @@ class AppUpdateManager(
     }
 
     /**
-     * Checks for newer releases using rate-limit-free GitHub sources:
-     * 1. raw release/latest.json (exact metadata, CDN-cached, no API limit)
-     * 2. github.com/.../releases/latest 302 redirect (no API limit)
-     * 3. api.github.com/.../releases/latest (rich release notes fallback)
+     * Checks for newer releases across rate-limit-free GitHub sources:
+     * 1. raw release/latest.json (exact metadata, ABI splits, versionCode, but 5-min CDN cache)
+     * 2. github.com/.../releases/latest 302 redirect (instant, no 5-min CDN staleness)
+     * 3. api.github.com/.../releases/latest (rich notes + exact ABI asset when redirect is newer or both fail)
      *
      * Returns Result.success(UpdateInfo) when a newer version exists, or Result.success(null) when up-to-date.
      */
     suspend fun checkForUpdate(): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
-        val candidate = runCatching { fetchFromLatestJson() }.getOrNull()
-            ?: runCatching { fetchFromReleasesRedirect() }.getOrNull()
-            ?: runCatching { fetchFromGitHubApi() }.getOrNull()
-            ?: return@withContext Result.failure(IllegalStateException("Could not reach update server. Check internet connection."))
+        val fromJson = runCatching { fetchFromLatestJson() }
+            .onFailure { AppLogger.warn("Update", "latest.json fetch failed: ${it.message}") }
+            .getOrNull()
+        val fromRedirect = runCatching { fetchFromReleasesRedirect() }
+            .onFailure { AppLogger.warn("Update", "releases/latest redirect failed: ${it.message}") }
+            .getOrNull()
+
+        val redirectIsNewer = fromRedirect != null && (
+            fromJson == null || compareVersions(fromRedirect.versionName, fromJson.versionName) > 0
+            )
+
+        val candidate = when {
+            redirectIsNewer -> {
+                val fromApi = runCatching { fetchFromGitHubApi() }
+                    .onFailure { AppLogger.warn("Update", "GitHub API enrichment failed: ${it.message}") }
+                    .getOrNull()
+                if (fromApi != null && compareVersions(fromApi.versionName, fromRedirect!!.versionName) >= 0) {
+                    fromApi
+                } else {
+                    fromRedirect
+                }
+            }
+            fromJson != null -> fromJson
+            fromRedirect != null -> fromRedirect
+            else -> runCatching { fetchFromGitHubApi() }
+                .onFailure { AppLogger.warn("Update", "GitHub API fallback failed: ${it.message}") }
+                .getOrNull()
+        } ?: return@withContext Result.failure(IllegalStateException("Could not reach update server. Check internet connection."))
 
         val isNewer = when {
             candidate.versionCode > 0 && candidate.versionCode > BuildConfig.VERSION_CODE -> true
             compareVersions(candidate.versionName, BuildConfig.VERSION_NAME) > 0 -> true
             else -> false
         }
+        AppLogger.info(
+            "Update",
+            "Current=v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) Latest=v${candidate.versionName}(${candidate.versionCode}) updateAvailable=$isNewer"
+        )
         Result.success(if (isNewer) candidate else null)
     }
 
     private fun fetchFromLatestJson(): UpdateInfo? {
         val req = Request.Builder()
-            .url("$LATEST_JSON_URL?t=${System.currentTimeMillis() / 60_000L}")
+            .url("$LATEST_JSON_URL?t=${System.currentTimeMillis()}")
+            .cacheControl(CacheControl.FORCE_NETWORK)
             .header("Cache-Control", "no-cache")
             .get()
             .build()
@@ -104,7 +134,7 @@ class AppUpdateManager(
             val versionCode = root["versionCode"]?.jsonPrimitive?.intOrNull ?: 0
             val universalApkUrl = root["apkUrl"]?.jsonPrimitive?.content?.trim()
                 ?.takeIf { it.startsWith("http", ignoreCase = true) }
-                ?: "$RAW_RELEASE_BASE/JioM3U-IPTV-v$versionName.apk"
+                ?: "$RELEASES_DOWNLOAD_BASE/v$versionName/JioM3U-IPTV-v$versionName.apk"
             val universalSizeBytes = root["sizeBytes"]?.jsonPrimitive?.longOrNull ?: 0L
             val releaseUrl = root["releaseUrl"]?.jsonPrimitive?.content?.trim()
                 ?.takeIf { it.startsWith("http", ignoreCase = true) }
@@ -139,6 +169,7 @@ class AppUpdateManager(
     private fun fetchFromReleasesRedirect(): UpdateInfo? {
         val req = Request.Builder()
             .url(RELEASES_LATEST_URL)
+            .cacheControl(CacheControl.FORCE_NETWORK)
             .header("User-Agent", USER_AGENT)
             .get()
             .build()
@@ -148,7 +179,7 @@ class AppUpdateManager(
             val tag = location.substringAfter("/releases/tag/").substringBefore("?").trim()
             val versionName = tag.removePrefix("v").trim()
             if (versionName.isBlank()) return null
-            val apkUrl = "$RAW_RELEASE_BASE/JioM3U-IPTV-v$versionName.apk"
+            val apkUrl = "$RELEASES_DOWNLOAD_BASE/$tag/JioM3U-IPTV-$tag.apk"
             return UpdateInfo(
                 versionName = versionName,
                 versionCode = 0,
@@ -201,7 +232,7 @@ class AppUpdateManager(
 
             val apkUrl = chosen?.first
                 ?: APK_URL_REGEX.find(body)?.value
-                ?: "$RAW_RELEASE_BASE/JioM3U-IPTV-v$versionName.apk"
+                ?: "$RELEASES_DOWNLOAD_BASE/$tag/JioM3U-IPTV-$tag.apk"
             val sizeBytes = chosen?.second ?: 0L
             return UpdateInfo(
                 versionName = versionName,
@@ -326,7 +357,7 @@ class AppUpdateManager(
         private const val LATEST_JSON_URL = "https://raw.githubusercontent.com/$REPO/main/release/latest.json"
         private const val RELEASES_LATEST_URL = "https://github.com/$REPO/releases/latest"
         private const val RELEASES_TAG_BASE = "https://github.com/$REPO/releases/tag"
-        private const val RAW_RELEASE_BASE = "https://github.com/$REPO/raw/main/release"
+        private const val RELEASES_DOWNLOAD_BASE = "https://github.com/$REPO/releases/download"
         private const val GITHUB_API_LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
         private const val USER_AGENT = "JioM3U-Updater/${BuildConfig.VERSION_NAME}"
         private val APK_URL_REGEX = Regex("""https://[^\s\)"'>]+\.apk""")
