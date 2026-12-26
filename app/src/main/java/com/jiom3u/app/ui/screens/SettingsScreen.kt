@@ -381,7 +381,7 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         Text(
-                            "Current Version: v${BuildConfig.VERSION_NAME}",
+                            "Current Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                             color = TextPrimary,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium
@@ -428,7 +428,7 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("JioM3U IPTV v${BuildConfig.VERSION_NAME}", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("JioM3U IPTV v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE}", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text("Bundled JioTV Go v3.22.0 • Media3 ExoPlayer • M3U/Xtream/XMLTV", color = TextMuted, fontSize = 11.sp)
             }
         }
