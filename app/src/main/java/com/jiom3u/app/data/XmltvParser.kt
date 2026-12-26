@@ -1,8 +1,8 @@
 package com.jiom3u.app.data
 
-import android.util.Xml
 import com.jiom3u.app.model.EpgProgram
 import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
 import java.io.BufferedInputStream
 import java.io.InputStream
 import java.text.SimpleDateFormat
@@ -27,8 +27,8 @@ object XmltvParser {
             buffered
         }
 
-        val parser = Xml.newPullParser()
-        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        val factory = XmlPullParserFactory.newInstance().apply { isNamespaceAware = false }
+        val parser = factory.newPullParser()
         parser.setInput(stream, "UTF-8")
 
         val batch = ArrayList<EpgProgram>(500)

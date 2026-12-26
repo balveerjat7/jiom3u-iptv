@@ -96,6 +96,9 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" > /dev/null
 
+      - name: Run unit tests
+        run: gradle testReleaseUnitTest --no-daemon
+
       - name: Download JioTV Go v3.22.0 binaries
         run: |
           J=app/src/main/jniLibs
