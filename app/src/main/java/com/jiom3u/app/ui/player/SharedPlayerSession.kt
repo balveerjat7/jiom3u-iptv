@@ -463,7 +463,12 @@ fun rememberSharedPlayerState(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                state.errorText = error.message ?: "Playback error (${error.errorCodeName})"
+                val msg = error.message ?: "Playback error (${error.errorCodeName})"
+                com.jiom3u.app.data.AppLogger.error(
+                    "Player",
+                    "Ch='${channel.name}' code=${error.errorCodeName} msg=$msg"
+                )
+                state.errorText = msg
                 state.isBuffering = false
             }
         }

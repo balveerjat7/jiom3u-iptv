@@ -1,6 +1,7 @@
 package com.jiom3u.app
 
 import android.app.Application
+import com.jiom3u.app.data.AppLogger
 import com.jiom3u.app.data.AppUpdateManager
 import com.jiom3u.app.data.ChannelDatabase
 import com.jiom3u.app.data.PlaylistRepository
@@ -31,6 +32,8 @@ class JioM3UApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AppLogger.init(this)
+        AppLogger.installCrashHandler(this)
         settingsStore = SettingsStore(this)
         httpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)

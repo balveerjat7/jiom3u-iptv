@@ -12,6 +12,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.jiom3u.app.JioM3UApp
 import com.jiom3u.app.MainActivity
+import com.jiom3u.app.data.AppLogger
 
 class JioTvServerService : Service() {
 
@@ -26,12 +27,14 @@ class JioTvServerService : Service() {
         val manager = (application as JioM3UApp).jioTvServerManager
         when (intent?.action) {
             ACTION_STOP -> {
+                AppLogger.info("JioService", "Stopping JioTV Go service")
                 manager.stopEmbeddedProcess()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
             }
             else -> {
+                AppLogger.info("JioService", "Starting JioTV Go foreground service")
                 val notification = buildNotification()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     startForeground(
@@ -52,6 +55,7 @@ class JioTvServerService : Service() {
         // Android 15 (API 35) limits dataSync foreground services to ~6h per 24h in background.
         // Stop cleanly to avoid ForegroundServiceDidNotStopInTimeException.
         // Do not call super.onTimeout(...) so API 24-34 devices never hit NoSuchMethodError.
+        AppLogger.warn("JioService", "Android 15 dataSync timeout reached (startId=$startId, type=$fgsType); stopping cleanly")
         (application as JioM3UApp).jioTvServerManager.stopEmbeddedProcess()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(startId)

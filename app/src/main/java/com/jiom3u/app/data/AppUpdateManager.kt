@@ -286,6 +286,7 @@ class AppUpdateManager(
         } catch (t: Throwable) {
             runCatching { tempFile.delete() }
             val msg = t.message ?: "Download failed"
+            AppLogger.error("Update", "APK download failed: $msg", t)
             onProgress(UpdateDownloadState.Error(msg))
             Result.failure(t)
         }

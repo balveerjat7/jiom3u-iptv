@@ -364,6 +364,8 @@ class PlaylistRepository(
                 refreshFlows()
                 parsed.channels.size
             }
+        }.onFailure { err ->
+            AppLogger.error("Playlist", "Refresh failed for '${playlist.name}' (${playlist.type})", err)
         }
     }
 
@@ -400,7 +402,10 @@ class PlaylistRepository(
             _nowPlaying.value = db.getNowPlayingMap()
             _nextPlaying.value = db.getNextProgramMap()
             _upcomingEpg.value = db.getUpcomingProgramsMap()
+            AppLogger.info("EPG", "Synced $count XMLTV programs")
             count
+        }.onFailure { err ->
+            AppLogger.error("EPG", "XMLTV sync failed", err)
         }
     }
 
@@ -420,6 +425,8 @@ class PlaylistRepository(
                     _nextPlaying.value = db.getNextProgramMap()
                     _upcomingEpg.value = db.getUpcomingProgramsMap()
                 }
+            }.onFailure { err ->
+                AppLogger.warn("EPG", "Jio EPG failed for id=$jioChannelId offset=$offset: ${err.message}")
             }
             res
         }

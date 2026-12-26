@@ -243,6 +243,15 @@ jobs:
             gh release create "$RELEASE_TAG" dist/*.apk --title "JioM3U IPTV $RELEASE_TAG" --notes-file /tmp/release_notes.md
           fi
 
+      - name: Upload R8 mapping.txt artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r8-mapping-${{ steps.prep.outputs.tag }}
+          path: app/build/outputs/mapping/release/mapping.txt
+          retention-days: 90
+          if-no-files-found: warn
+
       - name: Update release/latest.json on main
         env:
           RELEASE_TAG: ${{ steps.prep.outputs.tag }}

@@ -379,6 +379,15 @@ class JioTvServerManager(
         logBuffer.addLast(line)
         val snapshot = logBuffer.toList()
         _status.value = _status.value.copy(lastLogs = snapshot)
+        val lower = line.lowercase()
+        when {
+            "error" in lower || "fail" in lower || "panic" in lower || "not found" in lower ->
+                com.jiom3u.app.data.AppLogger.error("JioGo", line)
+            "exited" in lower || "fallback" in lower ->
+                com.jiom3u.app.data.AppLogger.warn("JioGo", line)
+            line.startsWith("Starting:") ->
+                com.jiom3u.app.data.AppLogger.info("JioGo", line)
+        }
     }
 
     private fun updateStatus(transform: (JioTvServerStatus) -> JioTvServerStatus) {

@@ -1,5 +1,6 @@
 package com.jiom3u.app.ui.screens
 
+import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,14 +15,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Warning
@@ -39,17 +43,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jiom3u.app.BuildConfig
+import com.jiom3u.app.data.AppLogger
 import com.jiom3u.app.data.UpdateInfo
 import com.jiom3u.app.model.AppSettings
 import com.jiom3u.app.model.AppThemeMode
@@ -93,6 +103,11 @@ fun SettingsScreen(
     var uaDraft by remember(settings.customUserAgent) { mutableStateOf(settings.customUserAgent) }
     var showPinDialog by remember { mutableStateOf(false) }
     var showPublicLanWarning by remember { mutableStateOf(false) }
+    var showLogsDialog by remember { mutableStateOf(false) }
+    var logsVersion by remember { mutableIntStateOf(0) }
+    var copiedFeedback by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val systemDark = isSystemInDarkTheme()
     val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -452,6 +467,84 @@ fun SettingsScreen(
         }
 
         item {
+            val hasCrash = remember(logsVersion) { AppLogger.hasCrashReport() }
+            val logCount = remember(logsVersion) { AppLogger.getLogCount() }
+            SectionCard("Diagnostics & Logs") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (hasCrash) "Last crash saved • $logCount recent events" else "No crashes recorded • $logCount recent events",
+                        color = if (hasCrash) AccentAmber else TextSecondary,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (hasCrash) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                    Text(
+                        "Captures crashes, stream/DRM errors, JioTV Go server issues, EPG/playlist errors, and update errors. Passwords, OTP, and tokens are hidden automatically.",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        lineHeight = 14.5.sp
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                logsVersion++
+                                copiedFeedback = false
+                                showLogsDialog = true
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("View Logs", fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = {
+                                val report = AppLogger.getFormattedReport(context)
+                                clipboard.setText(AnnotatedString(report))
+                                copiedFeedback = true
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = OnAccent),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (copiedFeedback) "Copied!" else "Copy Logs", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val report = AppLogger.getFormattedReport(context)
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "JioM3U IPTV Logs v${BuildConfig.VERSION_NAME}")
+                                    putExtra(Intent.EXTRA_TEXT, report)
+                                }
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(sendIntent, "Share diagnostic logs"))
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Share", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                AppLogger.clear()
+                                copiedFeedback = false
+                                logsVersion++
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Clear", fontSize = 12.sp, color = AccentLive)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -464,6 +557,51 @@ fun SettingsScreen(
 
     if (showPinDialog) {
         SetPinDialog(onDismiss = { showPinDialog = false }, onSavePin = onSetPin)
+    }
+
+    if (showLogsDialog) {
+        val report = remember(logsVersion) { AppLogger.getFormattedReport(context) }
+        AlertDialog(
+            onDismissRequest = { showLogsDialog = false },
+            containerColor = BgCard,
+            title = { Text("Diagnostic Logs", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 160.dp, max = 380.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BgDeep)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        report,
+                        color = TextSecondary,
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = OnAccent),
+                    onClick = {
+                        clipboard.setText(AnnotatedString(report))
+                        copiedFeedback = true
+                    }
+                ) {
+                    Text(if (copiedFeedback) "Copied!" else "Copy", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogsDialog = false }) {
+                    Text("Close", color = TextSecondary)
+                }
+            }
+        )
     }
 
     if (showPublicLanWarning) {
