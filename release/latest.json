@@ -1,18 +1,18 @@
 {
-  "versionName": "1.17.0",
-  "versionCode": 21,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.17.0/JioM3U-IPTV-v1.17.0.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.17.0",
-  "sizeBytes": 18407634,
-  "notes": "- Enabled R8 code minification & resource shrinking with safe ProGuard rules (APKs shrank ~11.4 MB each: ~11.1 MB arm64-v8a, ~11.4 MB armeabi-v7a, ~18.4 MB universal!)\n- Refactored PlayerScreen.kt into 3 modular files: PlayerScreen.kt, PlayerOverlays.kt, and PlayerChannelDrawer.kt\n- Removed 19 legacy APK binaries (~539 MB) from release/ working tree (git history preserved; all new APKs live on GitHub Releases)\n- Upgraded GitHub Actions workflow setup-java from v4 to v5",
+  "versionName": "1.18.0",
+  "versionCode": 22,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.18.0/JioM3U-IPTV-v1.18.0.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.18.0",
+  "sizeBytes": 18416310,
+  "notes": "- Added lightweight in-app Diagnostics & Crash Logger (AppLogger) capturing crashes, stream/DRM errors, JioTV Go server issues, Android 15 timeout events, playlist/EPG errors, and update errors\n- Automatic privacy redaction hides passwords, OTPs, tokens, cookies, auth headers, and phone numbers\n- Added Settings -> Diagnostics & Logs card with View Logs, Copy Logs, Share, and Clear buttons\n- Added R8 mapping.txt upload artifact (r8-mapping-v1.18.0) in GitHub Actions so crash stack traces can be decoded\n- Added AppLogger redaction unit test (14/14 JVM unit tests passing)",
   "abiApks": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.17.0/JioM3U-IPTV-v1.17.0-arm64-v8a.apk",
-      "sizeBytes": 11118541
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.18.0/JioM3U-IPTV-v1.18.0-arm64-v8a.apk",
+      "sizeBytes": 11127217
     },
     "armeabi-v7a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.17.0/JioM3U-IPTV-v1.17.0-armeabi-v7a.apk",
-      "sizeBytes": 11437253
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.18.0/JioM3U-IPTV-v1.18.0-armeabi-v7a.apk",
+      "sizeBytes": 11445929
     }
   }
 }
