@@ -1,8 +1,18 @@
 {
-  "versionName": "1.15.0",
-  "versionCode": 19,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/raw/main/release/JioM3U-IPTV-v1.15.0.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.15.0",
-  "sizeBytes": 29834242,
-  "notes": "- Android 15 fix: added onTimeout(startId, fgsType) in JioTvServerService to stop cleanly on the 6h dataSync limit without crashing\n- Security: disabled android:allowBackup (protects Xtream credentials & JioTV session from cloud backup)\n- Security: added warning confirmation dialog & active amber warning banner for Expose on local Wi-Fi (0.0.0.0)\n- MediaSession integration: added lock-screen & notification playback controls (Prev / Play-Pause / Next), Bluetooth/headphone button support, audio focus handling, and auto-pause when headphones disconnect"
+  "versionName": "1.16.0",
+  "versionCode": 20,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.16.0/JioM3U-IPTV-v1.16.0.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.16.0",
+  "sizeBytes": 29845117,
+  "notes": "- Automated builds & signing via GitHub Actions (APKs now hosted on GitHub Releases, zero repo bloat)\n- Enabled ABI splits (arm64-v8a & armeabi-v7a) alongside Universal APK (~7 MB smaller download on matching devices)\n- All APK variants share the same versionCode (20) for smooth universal \u2194 split upgrades\n- Upgraded in-app updater (AppUpdateManager) to auto-select the matching Build.SUPPORTED_ABIS APK from latest.json with universal fallback",
+  "abiApks": {
+    "arm64-v8a": {
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.16.0/JioM3U-IPTV-v1.16.0-arm64-v8a.apk",
+      "sizeBytes": 22556024
+    },
+    "armeabi-v7a": {
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.16.0/JioM3U-IPTV-v1.16.0-armeabi-v7a.apk",
+      "sizeBytes": 22874736
+    }
+  }
 }
