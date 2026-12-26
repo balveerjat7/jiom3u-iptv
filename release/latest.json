@@ -1,18 +1,18 @@
 {
-  "versionName": "1.19.1",
-  "versionCode": 24,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.1/JioM3U-IPTV-v1.19.1.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.19.1",
-  "sizeBytes": 18442082,
-  "notes": "v1.19.1: JioTV sync stability & EPG CursorWindow fix",
+  "versionName": "1.19.2",
+  "versionCode": 25,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.2/JioM3U-IPTV-v1.19.2.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.19.2",
+  "sizeBytes": 18442766,
+  "notes": "v1.19.2: Fix Live playlist disappearing after deleting/disabling selected playlist",
   "abiApks": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.1/JioM3U-IPTV-v1.19.1-arm64-v8a.apk",
-      "sizeBytes": 11152989
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.2/JioM3U-IPTV-v1.19.2-arm64-v8a.apk",
+      "sizeBytes": 11153673
     },
     "armeabi-v7a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.1/JioM3U-IPTV-v1.19.1-armeabi-v7a.apk",
-      "sizeBytes": 11471701
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.19.2/JioM3U-IPTV-v1.19.2-armeabi-v7a.apk",
+      "sizeBytes": 11472385
     }
   }
 }
