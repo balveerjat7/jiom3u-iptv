@@ -51,6 +51,7 @@ import com.jiom3u.app.ui.screens.HomeScreen
 import com.jiom3u.app.ui.screens.PinLockScreen
 import com.jiom3u.app.ui.screens.PlaylistsScreen
 import com.jiom3u.app.ui.screens.SettingsScreen
+import com.jiom3u.app.ui.screens.SetupScreen
 import com.jiom3u.app.ui.theme.AccentCyan
 import com.jiom3u.app.ui.theme.BgDeep
 import com.jiom3u.app.ui.theme.BgSurface
@@ -103,6 +104,8 @@ class MainActivity : ComponentActivity() {
                 val isLocked by viewModel.isLocked.collectAsState()
                 val isBusy by viewModel.isBusy.collectAsState()
                 val isLoadingFreeChannels by viewModel.isLoadingFreeChannels.collectAsState()
+                val showSetupWizard by viewModel.showSetupWizard.collectAsState()
+                val allChannels by viewModel.allChannels.collectAsState()
                 val inPip by isInPipModeState
 
                 val snackbarHostState = remember { SnackbarHostState() }
@@ -147,6 +150,24 @@ class MainActivity : ComponentActivity() {
 
                 when {
                     isLocked -> PinLockScreen(onVerify = { pin -> viewModel.unlockWithPin(pin) })
+
+                    showSetupWizard -> SetupScreen(
+                        playlists = playlists,
+                        totalChannels = allChannels.size,
+                        serverStatus = serverStatus,
+                        snackbarHostState = snackbarHostState,
+                        onLoadFreePreset = { preset -> viewModel.addFreePresetSuspend(preset) },
+                        onStartJioServer = { viewModel.startServer() },
+                        onOpenJioLogin = { showJioLogin = true },
+                        onSyncJioChannels = { viewModel.syncJioChannelsSuspend() },
+                        onAddM3uUrl = { n, u, e -> viewModel.addM3uUrlSuspend(n, u, e) },
+                        onImportM3uFile = { n, uri -> viewModel.importM3uFileSuspend(n, uri) },
+                        onAddXtream = { n, h, u, p -> viewModel.addXtreamSuspend(n, h, u, p) },
+                        onFinishSetup = {
+                            selectedTab = 0
+                            viewModel.completeSetup()
+                        }
+                    )
 
                     activePlayback != null && sharedPlayerState != null && isPlayerFullscreen -> {
                         val pb = activePlayback!!
@@ -320,7 +341,8 @@ class MainActivity : ComponentActivity() {
                                     onSetPin = { viewModel.setPin(it) },
                                     onClearPin = { viewModel.clearPin() },
                                     onUnhideChannel = { viewModel.unhideChannel(it) },
-                                    onResetEdits = { viewModel.resetAllEdits() }
+                                    onResetEdits = { viewModel.resetAllEdits() },
+                                    onOpenSetup = { viewModel.openSetupWizard() }
                                 )
                             }
                         }

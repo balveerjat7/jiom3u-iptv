@@ -72,7 +72,8 @@ fun SettingsScreen(
     onSetPin: (String) -> Unit,
     onClearPin: () -> Unit,
     onUnhideChannel: (Channel) -> Unit,
-    onResetEdits: () -> Unit
+    onResetEdits: () -> Unit,
+    onOpenSetup: () -> Unit = {}
 ) {
     var remoteUrlDraft by remember(settings.jioRemoteServerUrl) { mutableStateOf(settings.jioRemoteServerUrl) }
     var portDraft by remember(settings.jioPort) { mutableStateOf(settings.jioPort.toString()) }
@@ -352,6 +353,9 @@ fun SettingsScreen(
                 } else {
                     Text("Long-press any channel on Home to favorite, rename, move group, or hide it.", color = TextMuted, fontSize = 12.sp)
                 }
+                OutlinedButton(onClick = onOpenSetup, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open Setup Screen (Free TV / Sources)")
+                }
                 OutlinedButton(onClick = onResetEdits, modifier = Modifier.fillMaxWidth()) {
                     Text("Reset All Custom Edits & Favorites", color = AccentLive)
                 }
@@ -363,7 +367,7 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("JioM3U IPTV v1.8.0", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("JioM3U IPTV v1.9.0", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text("Bundled JioTV Go v3.22.0 • Media3 ExoPlayer • M3U/Xtream/XMLTV", color = TextMuted, fontSize = 11.sp)
             }
         }

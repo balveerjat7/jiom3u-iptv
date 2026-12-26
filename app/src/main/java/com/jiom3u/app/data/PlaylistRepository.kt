@@ -218,22 +218,40 @@ class PlaylistRepository(
     suspend fun addOrSyncPresetPlaylist(preset: com.jiom3u.app.model.FreePlaylistPreset): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val text = downloadText(preset.m3uUrl)
-                val parsed = M3uParser.parse(preset.id, text, defaultLanguage = preset.defaultLanguage)
+                val candidates = (listOf(preset.m3uUrl) + preset.fallbackUrls).distinct()
+                var lastErr: Throwable? = null
+                var loadedUrl = ""
+                var parsed: ParsedM3uPlaylist? = null
+                for (url in candidates) {
+                    val attempt = runCatching {
+                        val text = downloadText(url)
+                        val p = M3uParser.parse(preset.id, text, defaultLanguage = preset.defaultLanguage)
+                        if (p.channels.isEmpty()) error("Playlist empty at $url")
+                        p
+                    }
+                    if (attempt.isSuccess) {
+                        parsed = attempt.getOrThrow()
+                        loadedUrl = url
+                        break
+                    } else {
+                        lastErr = attempt.exceptionOrNull()
+                    }
+                }
+                val finalParsed = parsed ?: throw (lastErr ?: IllegalStateException("All free TV mirrors unavailable"))
                 val playlist = Playlist(
                     id = preset.id,
                     name = preset.name,
                     type = PlaylistType.M3U_URL,
-                    sourceUrl = preset.m3uUrl,
+                    sourceUrl = loadedUrl,
                     epgUrl = "",
                     enabled = true,
-                    channelCount = parsed.channels.size,
+                    channelCount = finalParsed.channels.size,
                     lastSyncedAt = System.currentTimeMillis()
                 )
                 db.upsertPlaylist(playlist)
-                db.replaceChannelsForPlaylist(preset.id, parsed.channels, "")
+                db.replaceChannelsForPlaylist(preset.id, finalParsed.channels, "")
                 refreshFlows()
-                parsed.channels.size
+                finalParsed.channels.size
             }
         }
 
@@ -242,16 +260,48 @@ class PlaylistRepository(
             PlaylistType.JIOTV_GO -> syncJioTvChannels()
             PlaylistType.M3U_URL -> runCatching {
                 val preset = com.jiom3u.app.model.BUILTIN_FREE_PRESETS.firstOrNull { it.id == playlist.id }
-                val text = downloadText(playlist.sourceUrl)
-                val parsed = M3uParser.parse(
-                    playlist.id,
-                    text,
-                    defaultLanguage = preset?.defaultLanguage.orEmpty()
-                )
-                val epgUrl = if (preset != null) "" else playlist.epgUrl.ifBlank { parsed.epgUrl }
-                db.replaceChannelsForPlaylist(playlist.id, parsed.channels, epgUrl)
-                refreshFlows()
-                parsed.channels.size
+                if (preset != null) {
+                    val candidates = (listOf(playlist.sourceUrl, preset.m3uUrl) + preset.fallbackUrls)
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                    var lastErr: Throwable? = null
+                    var loadedUrl = ""
+                    var parsed: ParsedM3uPlaylist? = null
+                    for (url in candidates) {
+                        val attempt = runCatching {
+                            val text = downloadText(url)
+                            val p = M3uParser.parse(playlist.id, text, defaultLanguage = preset.defaultLanguage)
+                            if (p.channels.isEmpty()) error("Playlist empty at $url")
+                            p
+                        }
+                        if (attempt.isSuccess) {
+                            parsed = attempt.getOrThrow()
+                            loadedUrl = url
+                            break
+                        } else {
+                            lastErr = attempt.exceptionOrNull()
+                        }
+                    }
+                    val finalParsed = parsed ?: throw (lastErr ?: IllegalStateException("All mirrors unavailable"))
+                    db.upsertPlaylist(
+                        playlist.copy(
+                            sourceUrl = loadedUrl,
+                            epgUrl = "",
+                            channelCount = finalParsed.channels.size,
+                            lastSyncedAt = System.currentTimeMillis()
+                        )
+                    )
+                    db.replaceChannelsForPlaylist(playlist.id, finalParsed.channels, "")
+                    refreshFlows()
+                    finalParsed.channels.size
+                } else {
+                    val text = downloadText(playlist.sourceUrl)
+                    val parsed = M3uParser.parse(playlist.id, text)
+                    val epgUrl = playlist.epgUrl.ifBlank { parsed.epgUrl }
+                    db.replaceChannelsForPlaylist(playlist.id, parsed.channels, epgUrl)
+                    refreshFlows()
+                    parsed.channels.size
+                }
             }
             PlaylistType.XTREAM -> runCatching {
                 val res = xtreamClient.fetchLiveStreams(

@@ -129,7 +129,9 @@ object M3uParser {
                                 if ((pk == "referer" || pk == "referrer") && pendingReferer.isBlank()) pendingReferer = pv
                             }
                         }
-                        if (url.isNotBlank()) {
+                        val isYouTubePage = url.contains("youtube.com/", ignoreCase = true) ||
+                            url.contains("youtu.be/", ignoreCase = true)
+                        if (url.isNotBlank() && !isYouTubePage) {
                             val name = pendingName.ifBlank { "Channel ${channels.size + 1}" }
                             val isHd = name.contains(" HD", ignoreCase = true) || name.endsWith("HD")
                             val stableId = stableChannelId(playlistId, pendingTvgId, name, url)

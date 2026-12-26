@@ -140,14 +140,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoadingFreeChannels = MutableStateFlow(false)
     val isLoadingFreeChannels: StateFlow<Boolean> = _isLoadingFreeChannels.asStateFlow()
 
+    private val _showSetupWizard = MutableStateFlow(false)
+    val showSetupWizard: StateFlow<Boolean> = _showSetupWizard.asStateFlow()
+
     init {
         viewModelScope.launch {
             repository.loadFromCache()
-            // Auto-preload Free Live TV (no login required) on first launch so users can watch immediately
             val s = settingsStore.current
-            val hasFreeChannels = allChannels.value.any { !it.isJioChannel }
-            if (!s.freeDefaultsBootstrapped && !hasFreeChannels) {
-                launch { loadDefaultFreePlaylists(silent = true) }
+            if (!s.hasCompletedSetup && allChannels.value.isEmpty()) {
+                _showSetupWizard.value = true
             }
             if (s.jioUseRemoteServer) {
                 serverManager.checkRemoteHealth()
@@ -451,17 +452,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openSetupWizard() {
+        _showSetupWizard.value = true
+    }
+
+    fun completeSetup() {
+        settingsStore.update { it.copy(hasCompletedSetup = true) }
+        _showSetupWizard.value = false
+    }
+
+    suspend fun addFreePresetSuspend(preset: com.jiom3u.app.model.FreePlaylistPreset): Result<Int> {
+        val res = repository.addOrSyncPresetPlaylist(preset)
+        res.onSuccess { count ->
+            if (preset.autoLoadOnFirstLaunch) {
+                settingsStore.update { it.copy(freeDefaultsBootstrapped = true) }
+            }
+            emitMessage("${preset.name} ready ($count channels)")
+        }
+        return res
+    }
+
+    suspend fun syncJioChannelsSuspend(): Result<Int> {
+        val res = repository.syncJioTvChannels()
+        res.onSuccess { count ->
+            emitMessage("Synced $count JioTV channels")
+            if (settingsStore.current.jioEnableEpg) scheduleJioEpgRetry()
+        }
+        return res
+    }
+
+    suspend fun addM3uUrlSuspend(name: String, url: String, epgUrl: String): Result<Int> {
+        val res = repository.addM3uUrlPlaylist(name, url, epgUrl)
+        res.onSuccess { count -> emitMessage("Added playlist ($count channels)") }
+        return res
+    }
+
+    suspend fun importM3uFileSuspend(name: String, uri: Uri): Result<Int> {
+        val res = repository.importM3uFile(name, uri)
+        res.onSuccess { count -> emitMessage("Imported $count channels") }
+        return res
+    }
+
+    suspend fun addXtreamSuspend(name: String, host: String, user: String, pass: String): Result<Int> {
+        val res = repository.addXtreamPlaylist(name, host, user, pass)
+        res.onSuccess { count -> emitMessage("Xtream connected ($count channels)") }
+        return res
+    }
+
     fun addFreePreset(preset: com.jiom3u.app.model.FreePlaylistPreset) {
         viewModelScope.launch {
             _isBusy.value = true
-            val res = repository.addOrSyncPresetPlaylist(preset)
+            val res = addFreePresetSuspend(preset)
             _isBusy.value = false
-            res.onSuccess { count ->
-                if (preset.autoLoadOnFirstLaunch) {
-                    settingsStore.update { it.copy(freeDefaultsBootstrapped = true) }
-                }
-                emitMessage("${preset.name} ready ($count channels)")
-            }.onFailure {
+            res.onFailure {
                 emitMessage("Failed to load ${preset.name}: ${it.message}")
             }
         }

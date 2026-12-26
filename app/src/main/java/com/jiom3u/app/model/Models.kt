@@ -135,6 +135,7 @@ data class AppSettings(
     val pinHash: String = "",
     val selectedPlaylistFilter: String = "ALL",
     val freeDefaultsBootstrapped: Boolean = false,
+    val hasCompletedSetup: Boolean = false,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val useDynamicColor: Boolean = true
 )
@@ -144,6 +145,7 @@ data class FreePlaylistPreset(
     val name: String,
     val description: String,
     val m3uUrl: String,
+    val fallbackUrls: List<String> = emptyList(),
     val badge: String = "FREE",
     val defaultLanguage: String = "",
     val autoLoadOnFirstLaunch: Boolean = false
@@ -153,8 +155,13 @@ val BUILTIN_FREE_PRESETS: List<FreePlaylistPreset> = listOf(
     FreePlaylistPreset(
         id = "free_iptv_india",
         name = "Free Live TV — India",
-        description = "800+ free-to-air Indian channels (News, Music, Movies, Entertainment)",
+        description = "800+ free-to-air Indian channels fetched live (auto-fallback mirrors)",
         m3uUrl = "https://iptv-org.github.io/iptv/countries/in.m3u",
+        fallbackUrls = listOf(
+            "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/in.m3u",
+            "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_india.m3u8",
+            "https://cdn.jsdelivr.net/gh/Free-TV/IPTV@master/playlists/playlist_india.m3u8"
+        ),
         badge = "INDIA",
         autoLoadOnFirstLaunch = true
     ),
@@ -163,14 +170,20 @@ val BUILTIN_FREE_PRESETS: List<FreePlaylistPreset> = listOf(
         name = "Free Hindi TV",
         description = "340+ Hindi free public channels (no login needed)",
         m3uUrl = "https://iptv-org.github.io/iptv/languages/hin.m3u",
+        fallbackUrls = listOf(
+            "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/in.m3u"
+        ),
         badge = "HINDI",
         defaultLanguage = "Hindi"
     ),
     FreePlaylistPreset(
         id = "free_iptv_global",
         name = "Free-TV Global",
-        description = "2,200+ curated free-to-air channels from around the world",
+        description = "2,000+ curated free-to-air channels worldwide (auto-fallback CDN)",
         m3uUrl = "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
+        fallbackUrls = listOf(
+            "https://cdn.jsdelivr.net/gh/Free-TV/IPTV@master/playlist.m3u8"
+        ),
         badge = "GLOBAL"
     ),
     FreePlaylistPreset(
