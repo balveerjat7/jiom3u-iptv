@@ -1,6 +1,7 @@
 package com.jiom3u.app
 
 import android.app.Application
+import com.jiom3u.app.data.AppUpdateManager
 import com.jiom3u.app.data.ChannelDatabase
 import com.jiom3u.app.data.PlaylistRepository
 import com.jiom3u.app.data.SettingsStore
@@ -25,6 +26,8 @@ class JioM3UApp : Application() {
         private set
     lateinit var repository: PlaylistRepository
         private set
+    lateinit var updateManager: AppUpdateManager
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -47,5 +50,6 @@ class JioM3UApp : Application() {
             xtreamClient = xtreamClient,
             httpClient = httpClient
         )
+        updateManager = AppUpdateManager(this, httpClient)
     }
 }

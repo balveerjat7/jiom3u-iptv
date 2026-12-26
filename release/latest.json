@@ -1,0 +1,8 @@
+{
+  "versionName": "1.12.0",
+  "versionCode": 15,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/raw/main/release/JioM3U-IPTV-v1.12.0.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.12.0",
+  "sizeBytes": 29820614,
+  "notes": "- In-app Check for Updates (automatic silent check on startup + manual button in Settings)\n- Update Available popup dialog with changelog preview\n- In-app APK download with live progress bar (MB / MB, %), cancel, retry, and automatic Android installer launch via FileProvider\n- Green badge indicator on Settings tab when a newer version is available"
+}

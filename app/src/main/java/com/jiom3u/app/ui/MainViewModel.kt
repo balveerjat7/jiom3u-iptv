@@ -143,6 +143,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _showSetupWizard = MutableStateFlow(false)
     val showSetupWizard: StateFlow<Boolean> = _showSetupWizard.asStateFlow()
 
+    val updateManager = app.updateManager
+
+    private val _availableUpdate = MutableStateFlow<com.jiom3u.app.data.UpdateInfo?>(null)
+    val availableUpdate: StateFlow<com.jiom3u.app.data.UpdateInfo?> = _availableUpdate.asStateFlow()
+
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _updateDownloadState = MutableStateFlow<com.jiom3u.app.data.UpdateDownloadState>(
+        com.jiom3u.app.data.UpdateDownloadState.Idle
+    )
+    val updateDownloadState: StateFlow<com.jiom3u.app.data.UpdateDownloadState> = _updateDownloadState.asStateFlow()
+
+    private val _updateStatusText = MutableStateFlow("")
+    val updateStatusText: StateFlow<String> = _updateStatusText.asStateFlow()
+
+    private var updateDownloadJob: kotlinx.coroutines.Job? = null
+
     init {
         viewModelScope.launch {
             repository.loadFromCache()
@@ -155,6 +176,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else if (s.jioAutoStart) {
                 serverManager.requestServiceStart()
             }
+        }
+
+        // Silently check GitHub for newer app release shortly after launch
+        viewModelScope.launch {
+            delay(2_500L)
+            checkForUpdate(manual = false)
         }
 
         // Auto-sync JioTV channels once server becomes running & logged in if cache is empty
@@ -177,6 +204,82 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             while (true) {
                 delay(60_000L)
                 repository.refreshNowPlaying()
+            }
+        }
+    }
+
+    fun checkForUpdate(manual: Boolean = true) {
+        if (_isCheckingUpdate.value) return
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            if (manual) _updateStatusText.value = "Checking for updates..."
+            val res = updateManager.checkForUpdate()
+            _isCheckingUpdate.value = false
+            res.onSuccess { info ->
+                if (info != null) {
+                    _availableUpdate.value = info
+                    _updateStatusText.value = "Update available: v${info.versionName}"
+                    _showUpdateDialog.value = true
+                } else {
+                    _availableUpdate.value = null
+                    _updateStatusText.value = "You're on the latest version (v${com.jiom3u.app.BuildConfig.VERSION_NAME})"
+                    if (manual) {
+                        emitMessage("App is up to date (v${com.jiom3u.app.BuildConfig.VERSION_NAME})")
+                    }
+                }
+            }.onFailure { err ->
+                _updateStatusText.value = if (manual) (err.message ?: "Update check failed") else ""
+                if (manual) {
+                    emitMessage(err.message ?: "Could not check for updates")
+                }
+            }
+        }
+    }
+
+    fun reopenUpdateDialog() {
+        if (_availableUpdate.value != null) {
+            _showUpdateDialog.value = true
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _showUpdateDialog.value = false
+    }
+
+    fun startUpdateDownload() {
+        val info = _availableUpdate.value ?: return
+        if (updateDownloadJob?.isActive == true) return
+        updateDownloadJob = viewModelScope.launch {
+            val res = updateManager.downloadApk(info) { state ->
+                _updateDownloadState.value = state
+            }
+            res.onSuccess { file ->
+                if (updateManager.canInstallPackages()) {
+                    updateManager.launchInstaller(file).onFailure {
+                        emitMessage("Tap Install Now: ${it.message}")
+                    }
+                } else {
+                    emitMessage("Allow 'Install unknown apps' to install v${info.versionName}")
+                }
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        _updateDownloadState.value = com.jiom3u.app.data.UpdateDownloadState.Idle
+    }
+
+    fun installDownloadedUpdate() {
+        val state = _updateDownloadState.value
+        if (state is com.jiom3u.app.data.UpdateDownloadState.ReadyToInstall) {
+            if (!updateManager.canInstallPackages()) {
+                updateManager.openInstallPermissionSettings()
+            } else {
+                updateManager.launchInstaller(state.apkFile).onFailure {
+                    emitMessage("Could not launch installer: ${it.message}")
+                }
             }
         }
     }

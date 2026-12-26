@@ -42,7 +42,14 @@ import com.jiom3u.app.ui.MainViewModel
 import com.jiom3u.app.ui.components.ChannelEditDialog
 import com.jiom3u.app.ui.components.EnterChannelPinDialog
 import com.jiom3u.app.ui.components.JioOtpLoginDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jiom3u.app.ui.components.SetPinDialog
+import com.jiom3u.app.ui.components.UpdateDialog
 import com.jiom3u.app.ui.player.HomeMiniPlayer
 import com.jiom3u.app.ui.player.PlayerScreen
 import com.jiom3u.app.ui.player.rememberSharedPlayerState
@@ -53,6 +60,7 @@ import com.jiom3u.app.ui.screens.PlaylistsScreen
 import com.jiom3u.app.ui.screens.SettingsScreen
 import com.jiom3u.app.ui.screens.SetupScreen
 import com.jiom3u.app.ui.theme.AccentCyan
+import com.jiom3u.app.ui.theme.AccentGreen
 import com.jiom3u.app.ui.theme.BgDeep
 import com.jiom3u.app.ui.theme.BgSurface
 import com.jiom3u.app.ui.theme.JioM3UTheme
@@ -106,6 +114,22 @@ class MainActivity : ComponentActivity() {
                 val isLoadingFreeChannels by viewModel.isLoadingFreeChannels.collectAsState()
                 val showSetupWizard by viewModel.showSetupWizard.collectAsState()
                 val allChannels by viewModel.allChannels.collectAsState()
+                val availableUpdate by viewModel.availableUpdate.collectAsState()
+                val showUpdateDialog by viewModel.showUpdateDialog.collectAsState()
+                val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
+                val updateDownloadState by viewModel.updateDownloadState.collectAsState()
+                val updateStatusText by viewModel.updateStatusText.collectAsState()
+                var canInstallPackages by remember { mutableStateOf(viewModel.updateManager.canInstallPackages()) }
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            canInstallPackages = viewModel.updateManager.canInstallPackages()
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
                 val inPip by isInPipModeState
 
                 val snackbarHostState = remember { SnackbarHostState() }
@@ -247,7 +271,17 @@ class MainActivity : ComponentActivity() {
                                 NavigationBarItem(
                                     selected = selectedTab == 3,
                                     onClick = { selectedTab = 3 },
-                                    icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                    icon = {
+                                        BadgedBox(
+                                            badge = {
+                                                if (availableUpdate != null) {
+                                                    Badge(containerColor = AccentGreen)
+                                                }
+                                            }
+                                        ) {
+                                            Icon(Icons.Default.Settings, contentDescription = null)
+                                        }
+                                    },
                                     label = { Text("Settings") },
                                     colors = navColors
                                 )
@@ -341,6 +375,11 @@ class MainActivity : ComponentActivity() {
                                 3 -> SettingsScreen(
                                     settings = settings,
                                     hiddenChannels = hiddenChannels,
+                                    availableUpdate = availableUpdate,
+                                    isCheckingUpdate = isCheckingUpdate,
+                                    updateStatusText = updateStatusText,
+                                    onCheckForUpdate = { viewModel.checkForUpdate(manual = true) },
+                                    onOpenUpdateDialog = { viewModel.reopenUpdateDialog() },
                                     onUpdateSettings = { viewModel.updateSettings(it) },
                                     onApplyServerChanges = { viewModel.restartServer() },
                                     onSetPin = { viewModel.setPin(it) },
@@ -393,6 +432,19 @@ class MainActivity : ComponentActivity() {
                     SetPinDialog(
                         onDismiss = { showSetPinDialog = false },
                         onSavePin = { pin -> viewModel.setPin(pin) }
+                    )
+                }
+
+                if (showUpdateDialog && availableUpdate != null) {
+                    UpdateDialog(
+                        updateInfo = availableUpdate!!,
+                        downloadState = updateDownloadState,
+                        canInstallPackages = canInstallPackages,
+                        onStartDownload = { viewModel.startUpdateDownload() },
+                        onCancelDownload = { viewModel.cancelUpdateDownload() },
+                        onInstallNow = { viewModel.installDownloadedUpdate() },
+                        onOpenInstallPermission = { viewModel.updateManager.openInstallPermissionSettings() },
+                        onDismiss = { viewModel.dismissUpdateDialog() }
                     )
                 }
             }

@@ -1,0 +1,317 @@
+package com.jiom3u.app.data
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import com.jiom3u.app.BuildConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
+
+data class UpdateInfo(
+    val versionName: String,
+    val versionCode: Int,
+    val apkUrl: String,
+    val releaseUrl: String,
+    val notes: String = "",
+    val sizeBytes: Long = 0L
+)
+
+sealed class UpdateDownloadState {
+    data object Idle : UpdateDownloadState()
+    data class Downloading(
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+        val progress: Float
+    ) : UpdateDownloadState()
+    data class ReadyToInstall(val apkFile: File) : UpdateDownloadState()
+    data class Error(val message: String) : UpdateDownloadState()
+}
+
+class AppUpdateManager(
+    private val context: Context,
+    private val httpClient: OkHttpClient
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private val noRedirectClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val downloadClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    /**
+     * Checks for newer releases using rate-limit-free GitHub sources:
+     * 1. raw release/latest.json (exact metadata, CDN-cached, no API limit)
+     * 2. github.com/.../releases/latest 302 redirect (no API limit)
+     * 3. api.github.com/.../releases/latest (rich release notes fallback)
+     *
+     * Returns Result.success(UpdateInfo) when a newer version exists, or Result.success(null) when up-to-date.
+     */
+    suspend fun checkForUpdate(): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
+        val candidate = runCatching { fetchFromLatestJson() }.getOrNull()
+            ?: runCatching { fetchFromReleasesRedirect() }.getOrNull()
+            ?: runCatching { fetchFromGitHubApi() }.getOrNull()
+            ?: return@withContext Result.failure(IllegalStateException("Could not reach update server. Check internet connection."))
+
+        val isNewer = when {
+            candidate.versionCode > 0 && candidate.versionCode > BuildConfig.VERSION_CODE -> true
+            compareVersions(candidate.versionName, BuildConfig.VERSION_NAME) > 0 -> true
+            else -> false
+        }
+        Result.success(if (isNewer) candidate else null)
+    }
+
+    private fun fetchFromLatestJson(): UpdateInfo? {
+        val req = Request.Builder()
+            .url("$LATEST_JSON_URL?t=${System.currentTimeMillis() / 60_000L}")
+            .header("Cache-Control", "no-cache")
+            .get()
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+            val versionName = root["versionName"]?.jsonPrimitive?.content?.removePrefix("v")?.trim().orEmpty()
+            if (versionName.isBlank()) return null
+            val versionCode = root["versionCode"]?.jsonPrimitive?.intOrNull ?: 0
+            val apkUrl = root["apkUrl"]?.jsonPrimitive?.content?.trim()
+                ?.takeIf { it.startsWith("http", ignoreCase = true) }
+                ?: "$RAW_RELEASE_BASE/JioM3U-IPTV-v$versionName.apk"
+            val releaseUrl = root["releaseUrl"]?.jsonPrimitive?.content?.trim()
+                ?.takeIf { it.startsWith("http", ignoreCase = true) }
+                ?: "$RELEASES_TAG_BASE/v$versionName"
+            val notes = root["notes"]?.jsonPrimitive?.content?.trim().orEmpty()
+            val sizeBytes = root["sizeBytes"]?.jsonPrimitive?.longOrNull ?: 0L
+            return UpdateInfo(
+                versionName = versionName,
+                versionCode = versionCode,
+                apkUrl = apkUrl,
+                releaseUrl = releaseUrl,
+                notes = notes,
+                sizeBytes = sizeBytes
+            )
+        }
+    }
+
+    private fun fetchFromReleasesRedirect(): UpdateInfo? {
+        val req = Request.Builder()
+            .url(RELEASES_LATEST_URL)
+            .header("User-Agent", USER_AGENT)
+            .get()
+            .build()
+        noRedirectClient.newCall(req).execute().use { resp ->
+            val location = resp.header("Location").orEmpty()
+            if (!location.contains("/releases/tag/")) return null
+            val tag = location.substringAfter("/releases/tag/").substringBefore("?").trim()
+            val versionName = tag.removePrefix("v").trim()
+            if (versionName.isBlank()) return null
+            val apkUrl = "$RAW_RELEASE_BASE/JioM3U-IPTV-v$versionName.apk"
+            return UpdateInfo(
+                versionName = versionName,
+                versionCode = 0,
+                apkUrl = apkUrl,
+                releaseUrl = "$RELEASES_TAG_BASE/$tag",
+                notes = "A new version (v$versionName) of JioM3U IPTV is available on GitHub.",
+                sizeBytes = 0L
+            )
+        }
+    }
+
+    private fun fetchFromGitHubApi(): UpdateInfo? {
+        val req = Request.Builder()
+            .url(GITHUB_API_LATEST_URL)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", USER_AGENT)
+            .get()
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+            val tag = root["tag_name"]?.jsonPrimitive?.content?.trim().orEmpty()
+            val versionName = tag.removePrefix("v").trim()
+            if (versionName.isBlank()) return null
+            val body = root["body"]?.jsonPrimitive?.content.orEmpty()
+            val htmlUrl = root["html_url"]?.jsonPrimitive?.content ?: "$RELEASES_TAG_BASE/$tag"
+
+            var apkUrl = ""
+            var sizeBytes = 0L
+            root["assets"]?.jsonArray?.forEach { elem ->
+                val asset = elem.jsonObject
+                val dl = asset["browser_download_url"]?.jsonPrimitive?.content.orEmpty()
+                if (dl.endsWith(".apk", ignoreCase = true)) {
+                    apkUrl = dl
+                    sizeBytes = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                }
+            }
+            if (apkUrl.isBlank()) {
+                val match = APK_URL_REGEX.find(body)
+                apkUrl = match?.value ?: "$RAW_RELEASE_BASE/JioM3U-IPTV-v$versionName.apk"
+            }
+            return UpdateInfo(
+                versionName = versionName,
+                versionCode = 0,
+                apkUrl = apkUrl,
+                releaseUrl = htmlUrl,
+                notes = body.trim().take(1200),
+                sizeBytes = sizeBytes
+            )
+        }
+    }
+
+    suspend fun downloadApk(
+        info: UpdateInfo,
+        onProgress: (UpdateDownloadState) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        // Clean older cached APKs so storage doesn't grow
+        updatesDir.listFiles()?.forEach { old ->
+            if (old.isFile && !old.name.contains(info.versionName)) {
+                runCatching { old.delete() }
+            }
+        }
+        val targetFile = File(updatesDir, "JioM3U-IPTV-v${info.versionName}.apk")
+        val tempFile = File(updatesDir, "JioM3U-IPTV-v${info.versionName}.apk.part")
+
+        try {
+            onProgress(UpdateDownloadState.Downloading(0L, info.sizeBytes, 0f))
+            val req = Request.Builder()
+                .url(info.apkUrl)
+                .header("User-Agent", USER_AGENT)
+                .get()
+                .build()
+            downloadClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    error("Download failed (HTTP ${resp.code})")
+                }
+                val body = resp.body ?: error("Empty download response")
+                val totalBytes = body.contentLength().takeIf { it > 0L } ?: info.sizeBytes
+                var downloaded = 0L
+                var lastEmitMs = 0L
+                val buffer = ByteArray(16 * 1024)
+
+                body.byteStream().use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmitMs >= 120L || (totalBytes > 0L && downloaded >= totalBytes)) {
+                                lastEmitMs = now
+                                val progress = if (totalBytes > 0L) {
+                                    (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                                onProgress(UpdateDownloadState.Downloading(downloaded, totalBytes, progress))
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+                if (downloaded < 100_000L) {
+                    tempFile.delete()
+                    error("Downloaded file looks invalid (${downloaded} bytes)")
+                }
+                if (targetFile.exists()) targetFile.delete()
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                }
+                onProgress(UpdateDownloadState.ReadyToInstall(targetFile))
+                Result.success(targetFile)
+            }
+        } catch (ce: CancellationException) {
+            runCatching { tempFile.delete() }
+            onProgress(UpdateDownloadState.Idle)
+            throw ce
+        } catch (t: Throwable) {
+            runCatching { tempFile.delete() }
+            val msg = t.message ?: "Download failed"
+            onProgress(UpdateDownloadState.Error(msg))
+            Result.failure(t)
+        }
+    }
+
+    fun canInstallPackages(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            context.packageManager.canRequestPackageInstalls()
+    }
+
+    fun openInstallPermissionSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(intent) }
+        }
+    }
+
+    fun launchInstaller(apkFile: File): Result<Unit> = runCatching {
+        if (!apkFile.exists()) error("APK file not found")
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(intent)
+    }
+
+    companion object {
+        private const val REPO = "balveerjat7/jiom3u-iptv"
+        private const val LATEST_JSON_URL = "https://raw.githubusercontent.com/$REPO/main/release/latest.json"
+        private const val RELEASES_LATEST_URL = "https://github.com/$REPO/releases/latest"
+        private const val RELEASES_TAG_BASE = "https://github.com/$REPO/releases/tag"
+        private const val RAW_RELEASE_BASE = "https://github.com/$REPO/raw/main/release"
+        private const val GITHUB_API_LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
+        private const val USER_AGENT = "JioM3U-Updater/${BuildConfig.VERSION_NAME}"
+        private val APK_URL_REGEX = Regex("""https://[^\s\)"'>]+\.apk""")
+
+        fun compareVersions(a: String, b: String): Int {
+            val pa = a.removePrefix("v").split(".").map { it.filter { ch -> ch.isDigit() }.toIntOrNull() ?: 0 }
+            val pb = b.removePrefix("v").split(".").map { it.filter { ch -> ch.isDigit() }.toIntOrNull() ?: 0 }
+            val max = maxOf(pa.size, pb.size)
+            for (i in 0 until max) {
+                val va = pa.getOrElse(i) { 0 }
+                val vb = pb.getOrElse(i) { 0 }
+                if (va != vb) return va.compareTo(vb)
+            }
+            return 0
+        }
+    }
+}

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jiom3u.app.BuildConfig
+import com.jiom3u.app.data.UpdateInfo
 import com.jiom3u.app.model.AppSettings
 import com.jiom3u.app.model.AppThemeMode
 import com.jiom3u.app.model.AspectRatioMode
@@ -52,6 +55,7 @@ import com.jiom3u.app.model.Channel
 import com.jiom3u.app.model.JioTvQuality
 import com.jiom3u.app.ui.components.SetPinDialog
 import com.jiom3u.app.ui.theme.AccentCyan
+import com.jiom3u.app.ui.theme.AccentGreen
 import com.jiom3u.app.ui.theme.AccentLive
 import com.jiom3u.app.ui.theme.BgCard
 import com.jiom3u.app.ui.theme.BgDeep
@@ -67,6 +71,11 @@ import com.jiom3u.app.ui.theme.previewPaletteFor
 fun SettingsScreen(
     settings: AppSettings,
     hiddenChannels: List<Channel>,
+    availableUpdate: UpdateInfo? = null,
+    isCheckingUpdate: Boolean = false,
+    updateStatusText: String = "",
+    onCheckForUpdate: () -> Unit = {},
+    onOpenUpdateDialog: () -> Unit = {},
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onApplyServerChanges: () -> Unit,
     onSetPin: (String) -> Unit,
@@ -362,12 +371,64 @@ fun SettingsScreen(
             }
         }
 
+        // App Updates Section
+        item {
+            SectionCard("App Updates") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            "Current Version: v${BuildConfig.VERSION_NAME}",
+                            color = TextPrimary,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        val status = when {
+                            availableUpdate != null -> "New version v${availableUpdate.versionName} available!"
+                            updateStatusText.isNotBlank() -> updateStatusText
+                            else -> "Checks GitHub Releases & downloads inside app"
+                        }
+                        Text(
+                            status,
+                            color = if (availableUpdate != null) AccentGreen else TextMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    if (availableUpdate != null) {
+                        Button(
+                            onClick = onOpenUpdateDialog,
+                            colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("Update", color = OnAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+                OutlinedButton(
+                    enabled = !isCheckingUpdate,
+                    onClick = onCheckForUpdate,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isCheckingUpdate) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AccentCyan)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Checking...", color = AccentCyan)
+                    } else {
+                        Text("Check for Updates")
+                    }
+                }
+            }
+        }
+
         item {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("JioM3U IPTV v1.11.0", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("JioM3U IPTV v${BuildConfig.VERSION_NAME}", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text("Bundled JioTV Go v3.22.0 • Media3 ExoPlayer • M3U/Xtream/XMLTV", color = TextMuted, fontSize = 11.sp)
             }
         }
