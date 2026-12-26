@@ -377,7 +377,7 @@ class ChannelDatabase(context: Context) :
                 stmt.clearBindings()
                 stmt.bindString(1, p.channelKey)
                 stmt.bindString(2, p.title)
-                stmt.bindString(3, p.description)
+                stmt.bindString(3, if (p.description.length > MAX_EPG_DESC_LEN) p.description.take(MAX_EPG_DESC_LEN) else p.description)
                 stmt.bindString(4, p.category)
                 stmt.bindLong(5, p.startMs)
                 stmt.bindLong(6, p.endMs)
@@ -519,38 +519,48 @@ class ChannelDatabase(context: Context) :
     ): Map<String, List<EpgProgram>> {
         val windowEnd = nowMs + horizonHours * 3600_000L
         val map = HashMap<String, MutableList<EpgProgram>>()
-        readableDatabase.rawQuery(
-            """
-            SELECT channel_key, title, description, category, start_ms, end_ms, poster_url, srno
-            FROM epg_programs
-            WHERE end_ms > ? AND start_ms < ?
-            ORDER BY start_ms ASC
-            """.trimIndent(),
-            arrayOf(nowMs.toString(), windowEnd.toString())
-        ).use { c ->
-            while (c.moveToNext()) {
-                val key = c.getString(0)
-                val p = EpgProgram(
-                    channelKey = key,
-                    title = c.getString(1),
-                    description = c.getString(2),
-                    category = c.getString(3),
-                    startMs = c.getLong(4),
-                    endMs = c.getLong(5),
-                    posterUrl = c.getString(6),
-                    srno = c.getString(7)
-                )
-                val bucket = map.getOrPut(key) { ArrayList() }
-                // Avoid duplicate startMs entries from overlapping refreshes
-                if (bucket.isEmpty() || bucket.last().startMs != p.startMs) {
-                    bucket.add(p)
+        var offset = 0
+        val pageSize = 1500
+        while (true) {
+            var rows = 0
+            readableDatabase.rawQuery(
+                """
+                SELECT channel_key, title, category, start_ms, end_ms, poster_url, srno
+                FROM epg_programs
+                WHERE end_ms > ? AND start_ms < ?
+                ORDER BY start_ms ASC, id ASC
+                LIMIT ? OFFSET ?
+                """.trimIndent(),
+                arrayOf(nowMs.toString(), windowEnd.toString(), pageSize.toString(), offset.toString())
+            ).use { c ->
+                while (c.moveToNext()) {
+                    rows++
+                    val key = c.getString(0)
+                    val p = EpgProgram(
+                        channelKey = key,
+                        title = c.getString(1),
+                        description = "",
+                        category = c.getString(2),
+                        startMs = c.getLong(3),
+                        endMs = c.getLong(4),
+                        posterUrl = c.getString(5),
+                        srno = c.getString(6)
+                    )
+                    val bucket = map.getOrPut(key) { ArrayList() }
+                    // Avoid duplicate startMs entries from overlapping refreshes
+                    if (bucket.isEmpty() || bucket.last().startMs != p.startMs) {
+                        bucket.add(p)
+                    }
                 }
             }
+            if (rows < pageSize) break
+            offset += rows
         }
         return map
     }
 
     companion object {
         private const val DB_VERSION = 2
+        private const val MAX_EPG_DESC_LEN = 2000
     }
 }

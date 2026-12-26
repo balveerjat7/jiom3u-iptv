@@ -25,8 +25,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class ActivePlayback(
     val channel: Channel,
@@ -95,7 +97,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()
 
+    private val cacheLoaded = MutableStateFlow(false)
     private var autoSyncedOnce = false
+    private var epgRetryJob: kotlinx.coroutines.Job? = null
 
     val visibleChannels: StateFlow<List<Channel>> = combine(
         allChannels,
@@ -190,6 +194,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             repository.loadFromCache()
+            cacheLoaded.value = true
             val s = settingsStore.current
             if (!s.hasCompletedSetup && allChannels.value.isEmpty()) {
                 _showSetupWizard.value = true
@@ -211,12 +216,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             serverStatus.collect { st ->
                 if (st.state == ServerRunState.RUNNING && st.isLoggedIn && !autoSyncedOnce) {
+                    cacheLoaded.first { it }
                     val hasJio = allChannels.value.any { it.isJioChannel }
-                    autoSyncedOnce = true
-                    if (!hasJio) {
-                        syncJioChannels(silent = true)
-                    } else if (nowPlaying.value.isEmpty() && settingsStore.current.jioEnableEpg) {
-                        scheduleJioEpgRetry()
+                    if (hasJio) {
+                        autoSyncedOnce = true
+                        if (nowPlaying.value.isEmpty() && settingsStore.current.jioEnableEpg) {
+                            scheduleJioEpgRetry()
+                        }
+                    } else {
+                        val res = repository.syncJioTvChannels()
+                        if (res.isSuccess) {
+                            autoSyncedOnce = true
+                            val count = res.getOrDefault(0)
+                            emitMessage("Synced $count JioTV channels")
+                            if (settingsStore.current.jioEnableEpg) {
+                                scheduleJioEpgRetry()
+                            }
+                        }
                     }
                 }
             }
@@ -308,7 +324,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun scheduleJioEpgRetry() {
-        viewModelScope.launch {
+        if (epgRetryJob?.isActive == true) return
+        epgRetryJob = viewModelScope.launch {
             repeat(6) { attempt ->
                 if (attempt > 0) delay(20_000L)
                 val res = repository.syncJioEpgXml()
@@ -532,12 +549,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun awaitJioServerReady(timeoutMs: Long = 10_000L) {
+        val s = settingsStore.current
+        if (!s.jioUseRemoteServer && serverStatus.value.state == ServerRunState.STOPPED) {
+            serverManager.requestServiceStart()
+        }
+        if (serverStatus.value.state == ServerRunState.STARTING || serverStatus.value.state == ServerRunState.STOPPED) {
+            withTimeoutOrNull(timeoutMs) {
+                serverStatus.first { it.state == ServerRunState.RUNNING || it.state == ServerRunState.ERROR }
+            }
+        }
+    }
+
     fun syncJioChannels(silent: Boolean = false) {
         viewModelScope.launch {
             if (!silent) _isBusy.value = true
+            awaitJioServerReady()
             val res = repository.syncJioTvChannels()
             if (!silent) _isBusy.value = false
             res.onSuccess { count ->
+                autoSyncedOnce = true
                 emitMessage("Synced $count JioTV channels")
                 if (settingsStore.current.jioEnableEpg) {
                     scheduleJioEpgRetry()
@@ -611,8 +642,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun syncJioChannelsSuspend(): Result<Int> {
+        awaitJioServerReady()
         val res = repository.syncJioTvChannels()
         res.onSuccess { count ->
+            autoSyncedOnce = true
             emitMessage("Synced $count JioTV channels")
             if (settingsStore.current.jioEnableEpg) scheduleJioEpgRetry()
         }
@@ -670,10 +703,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshPlaylist(playlist: Playlist) {
         viewModelScope.launch {
             _isBusy.value = true
+            if (playlist.type == com.jiom3u.app.model.PlaylistType.JIOTV_GO) {
+                awaitJioServerReady()
+            }
             val res = repository.refreshPlaylist(playlist)
             _isBusy.value = false
-            res.onSuccess { count -> emitMessage("Refreshed ${playlist.name}: $count channels") }
-                .onFailure { emitMessage("Refresh failed: ${it.message}") }
+            res.onSuccess { count ->
+                if (playlist.type == com.jiom3u.app.model.PlaylistType.JIOTV_GO) {
+                    autoSyncedOnce = true
+                }
+                emitMessage("Refreshed ${playlist.name}: $count channels")
+            }.onFailure { emitMessage("Refresh failed: ${it.message}") }
         }
     }
 

@@ -44,6 +44,7 @@ class JioTvServerManager(
     private var process: Process? = null
     private var logJob: Job? = null
     private var healthJob: Job? = null
+    private var restartJob: Job? = null
     private val logBuffer = ArrayDeque<String>(MAX_LOG_LINES)
 
     val jioDataDir: File
@@ -70,6 +71,8 @@ class JioTvServerManager(
     }
 
     fun requestServiceStop() {
+        restartJob?.cancel()
+        restartJob = null
         val intent = Intent(context, JioTvServerService::class.java).apply {
             action = JioTvServerService.ACTION_STOP
         }
@@ -78,8 +81,10 @@ class JioTvServerManager(
     }
 
     fun restart() {
+        restartJob?.cancel()
+        com.jiom3u.app.data.AppLogger.info("JioGo", "Restarting JioTV Go server (user/settings request)")
         stopEmbeddedProcess()
-        scope.launch {
+        restartJob = scope.launch {
             delay(400)
             if (settingsStore.current.jioUseRemoteServer) {
                 checkRemoteHealth()
@@ -89,6 +94,7 @@ class JioTvServerManager(
         }
     }
 
+    @Synchronized
     fun startEmbeddedProcess() {
         val s = settingsStore.current
         val baseUrl = "http://127.0.0.1:${s.jioPort}"
@@ -96,7 +102,10 @@ class JioTvServerManager(
             checkRemoteHealth()
             return
         }
-        if (process?.isAlive == true && _status.value.state == ServerRunState.RUNNING) {
+        // Keep an already-alive process running whether STARTING or RUNNING so we never kill it mid-request.
+        if (process?.isAlive == true &&
+            (_status.value.state == ServerRunState.STARTING || _status.value.state == ServerRunState.RUNNING)
+        ) {
             return
         }
 
@@ -232,6 +241,7 @@ class JioTvServerManager(
         }
     }
 
+    @Synchronized
     fun stopEmbeddedProcess() {
         healthJob?.cancel()
         healthJob = null
@@ -240,6 +250,7 @@ class JioTvServerManager(
         val old = process
         process = null
         if (old != null) {
+            com.jiom3u.app.data.AppLogger.info("JioGo", "Stopping embedded JioTV Go process")
             runCatching { old.destroy() }
             runCatching {
                 if (old.isAlive) old.destroyForcibly()
@@ -385,7 +396,7 @@ class JioTvServerManager(
                 com.jiom3u.app.data.AppLogger.error("JioGo", line)
             "exited" in lower || "fallback" in lower ->
                 com.jiom3u.app.data.AppLogger.warn("JioGo", line)
-            line.startsWith("Starting:") ->
+            line.startsWith("Starting:") || line.startsWith("JioTV Go server ready") ->
                 com.jiom3u.app.data.AppLogger.info("JioGo", line)
         }
     }

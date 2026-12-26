@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tv
@@ -243,8 +244,10 @@ fun PlaylistsScreen(
                             Text(if (serverStatus.isRemoteMode) "Reconnect" else "Start Server", color = BgDeep, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                     }
-                    OutlinedButton(onClick = onRestartServer, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Restart", modifier = Modifier.size(16.dp))
+                    OutlinedButton(onClick = onRestartServer, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+                        Icon(Icons.Default.RestartAlt, contentDescription = "Restart server", modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Restart", fontSize = 11.5.sp)
                     }
                 }
 
