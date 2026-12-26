@@ -3,6 +3,7 @@ package com.jiom3u.app.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -53,8 +55,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jiom3u.app.data.FreeIptvCatalogClient
+import com.jiom3u.app.model.FreeTvSource
 import com.jiom3u.app.model.OnlineIptvList
 import com.jiom3u.app.ui.screens.MiniBadge
+import com.jiom3u.app.ui.theme.AccentAmber
 import com.jiom3u.app.ui.theme.AccentCyan
 import com.jiom3u.app.ui.theme.AccentGreen
 import com.jiom3u.app.ui.theme.AccentIndigo
@@ -72,44 +76,72 @@ import kotlinx.coroutines.launch
 fun OnlineFreeTvBrowserDialog(
     existingPlaylistIds: Set<String>,
     onDismiss: () -> Unit,
-    onFetchCatalog: suspend () -> Result<List<OnlineIptvList>>,
+    onFetchCatalog: suspend (FreeTvSource, Boolean) -> Result<List<OnlineIptvList>>,
+    onFetchLanguages: suspend (Boolean) -> Result<List<OnlineIptvList>>,
     onAddOnlineList: suspend (OnlineIptvList) -> Result<Int>
 ) {
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
 
+    var selectedSource by remember { mutableStateOf(FreeTvSource.FREE_CODECS) }
+    var filterKind by remember { mutableStateOf("all") } // "all", "country", "category", "language"
     var catalog by remember { mutableStateOf<List<OnlineIptvList>>(emptyList()) }
+    var languagesList by remember { mutableStateOf<List<OnlineIptvList>>(emptyList()) }
     var isLoadingCatalog by remember { mutableStateOf(true) }
     var catalogError by remember { mutableStateOf<String?>(null) }
     var search by remember { mutableStateOf("") }
-    var filterKind by remember { mutableStateOf("all") } // "all", "country", "category"
     var busyItemId by remember { mutableStateOf<String?>(null) }
     var localAddedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    fun loadCatalog() {
+    fun loadActive(force: Boolean = false) {
         scope.launch {
             isLoadingCatalog = true
             catalogError = null
-            onFetchCatalog()
-                .onSuccess { catalog = it }
-                .onFailure { catalogError = it.message ?: "Failed to fetch live catalog" }
+            if (filterKind == "language") {
+                onFetchLanguages(force)
+                    .onSuccess { languagesList = it }
+                    .onFailure { catalogError = it.message ?: "Failed to fetch live languages" }
+            } else {
+                onFetchCatalog(selectedSource, force)
+                    .onSuccess { list ->
+                        catalog = list
+                        val inlineLangs = list.filter { it.kind == "language" }
+                        if (inlineLangs.isNotEmpty()) languagesList = inlineLangs
+                    }
+                    .onFailure { catalogError = it.message ?: "Failed to fetch live catalog" }
+            }
             isLoadingCatalog = false
         }
     }
 
-    LaunchedEffect(Unit) {
-        loadCatalog()
+    LaunchedEffect(selectedSource, filterKind) {
+        loadActive(force = false)
     }
 
-    val filtered = remember(catalog, search, filterKind) {
-        val q = search.trim()
-        catalog.filter { item ->
-            val kindOk = filterKind == "all" || item.kind == filterKind
-            val searchOk = q.isBlank() ||
-                item.name.contains(q, ignoreCase = true) ||
-                item.code.contains(q, ignoreCase = true)
-            kindOk && searchOk
+    val activeItems = remember(catalog, languagesList, search, filterKind) {
+        val base = if (filterKind == "language") {
+            languagesList
+        } else {
+            catalog.filter { item -> filterKind == "all" || item.kind == filterKind }
         }
+        val q = search.trim()
+        if (q.isBlank()) base
+        else base.filter { item ->
+            item.name.contains(q, ignoreCase = true) ||
+                item.code.contains(q, ignoreCase = true) ||
+                item.defaultLanguage.contains(q, ignoreCase = true)
+        }
+    }
+
+    val activePageUrl = if (selectedSource == FreeTvSource.IPTV_ORG || filterKind == "language") {
+        FreeIptvCatalogClient.IPTV_ORG_PAGE
+    } else {
+        FreeIptvCatalogClient.FREE_CODECS_FINDER_PAGE
+    }
+    val activeSourceCaption = when {
+        filterKind == "language" -> "Source: iptv-org live languages ↗"
+        selectedSource == FreeTvSource.IPTV_ORG -> "Source: github.com/iptv-org/iptv ↗"
+        else -> "Source: free-codecs.com/app/iptv-finder/ ↗"
     }
 
     AlertDialog(
@@ -122,17 +154,17 @@ fun OnlineFreeTvBrowserDialog(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Free TV Finder (Live)", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Source: free-codecs.com/app/iptv-finder/ ↗",
+                        activeSourceCaption,
                         color = AccentCyan,
                         fontSize = 10.5.sp,
                         modifier = Modifier.clickable {
-                            runCatching { uriHandler.openUri(FreeIptvCatalogClient.FREE_CODECS_FINDER_PAGE) }
+                            runCatching { uriHandler.openUri(activePageUrl) }
                         }
                     )
                 }
                 IconButton(
                     enabled = !isLoadingCatalog && busyItemId == null,
-                    onClick = { loadCatalog() }
+                    onClick = { loadActive(force = true) }
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = "Reload catalog", tint = AccentCyan, modifier = Modifier.size(19.dp))
                 }
@@ -140,10 +172,49 @@ fun OnlineFreeTvBrowserDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Source Switcher: Free-Codecs Verified <-> iptv-org Live
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BgElevated)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FreeTvSource.entries.forEach { src ->
+                        val active = selectedSource == src
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (active) AccentCyan else BgElevated)
+                                .clickable(enabled = busyItemId == null) {
+                                    selectedSource = src
+                                }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (src == FreeTvSource.FREE_CODECS) "Free-Codecs Verified" else "iptv-org Live",
+                                color = if (active) OnAccent else TextSecondary,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = search,
                     onValueChange = { search = it },
-                    placeholder = { Text("Search country or category...", fontSize = 12.5.sp) },
+                    placeholder = {
+                        Text(
+                            if (filterKind == "language") "Search Hindi, Tamil, English..." else "Search country, category, language...",
+                            fontSize = 12.sp
+                        )
+                    },
                     singleLine = true,
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     trailingIcon = {
@@ -163,8 +234,16 @@ fun OnlineFreeTvBrowserDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("all" to "All", "country" to "Countries", "category" to "Categories").forEach { (k, label) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "all" to "All",
+                        "country" to "Countries",
+                        "category" to "Categories",
+                        "language" to "Languages"
+                    ).forEach { (k, label) ->
                         FilterChip(
                             selected = filterKind == k,
                             onClick = { filterKind = k },
@@ -178,7 +257,12 @@ fun OnlineFreeTvBrowserDialog(
                         Box(modifier = Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 CircularProgressIndicator(color = AccentGreen, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                                Text("Fetching live playlists from internet...", color = TextSecondary, fontSize = 12.sp)
+                                Text(
+                                    if (filterKind == "language") "Fetching live languages from iptv-org..."
+                                    else "Fetching live playlists from ${selectedSource.label}...",
+                                    color = TextSecondary,
+                                    fontSize = 12.sp
+                                )
                             }
                         }
                     }
@@ -187,29 +271,43 @@ fun OnlineFreeTvBrowserDialog(
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Could not load catalog", color = AccentLive, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 Text(catalogError!!, color = TextMuted, fontSize = 11.sp)
-                                OutlinedButton(onClick = { loadCatalog() }) { Text("Retry") }
+                                OutlinedButton(onClick = { loadActive(force = true) }) { Text("Retry") }
                             }
                         }
                     }
-                    filtered.isEmpty() -> {
+                    activeItems.isEmpty() -> {
                         Box(modifier = Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
                             Text("No matching live playlists found.", color = TextMuted, fontSize = 12.sp)
                         }
                     }
                     else -> {
                         Text(
-                            "${filtered.size} live playlists • verified working counts",
+                            when {
+                                filterKind == "language" -> "${activeItems.size} live language playlists (via iptv-org)"
+                                selectedSource == FreeTvSource.FREE_CODECS -> "${activeItems.size} live playlists • verified working counts"
+                                else -> "${activeItems.size} live playlists from iptv-org"
+                            },
                             color = TextMuted,
                             fontSize = 10.5.sp
                         )
                         LazyColumn(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 310.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 290.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             contentPadding = PaddingValues(vertical = 2.dp)
                         ) {
-                            items(filtered, key = { it.id }) { item ->
+                            items(activeItems, key = { it.id }) { item ->
                                 val isAdded = item.id in existingPlaylistIds || item.id in localAddedIds
                                 val isBusy = busyItemId == item.id
+                                val badgeColor = when (item.kind) {
+                                    "country" -> AccentCyan
+                                    "language" -> AccentAmber
+                                    else -> AccentIndigo
+                                }
+                                val badgeLabel = when (item.kind) {
+                                    "country" -> item.code.uppercase()
+                                    "language" -> item.code.uppercase()
+                                    else -> "CAT"
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -236,12 +334,11 @@ fun OnlineFreeTvBrowserDialog(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                            MiniBadge(
-                                                if (item.kind == "country") item.code.uppercase() else "CAT",
-                                                if (item.kind == "country") AccentCyan else AccentIndigo
-                                            )
+                                            MiniBadge(badgeLabel, badgeColor)
                                         }
                                         val countText = when {
+                                            item.kind == "language" && item.workingCount > 0 ->
+                                                "~${item.workingCount} channels • iptv-org"
                                             item.workingCount > 0 && item.totalCount > item.workingCount ->
                                                 "${item.workingCount} working / ${item.totalCount} total"
                                             item.workingCount > 0 -> "${item.workingCount} working channels"

@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jiom3u.app.model.FreeTvSource
 import com.jiom3u.app.model.JioTvServerStatus
 import com.jiom3u.app.model.OnlineIptvList
 import com.jiom3u.app.model.Playlist
@@ -87,7 +88,8 @@ fun SetupScreen(
     serverStatus: JioTvServerStatus,
     snackbarHostState: SnackbarHostState,
     onQuickFetchIndiaTv: suspend () -> Result<Int>,
-    onFetchOnlineCatalog: suspend () -> Result<List<OnlineIptvList>>,
+    onFetchOnlineCatalog: suspend (FreeTvSource, Boolean) -> Result<List<OnlineIptvList>>,
+    onFetchOnlineLanguages: suspend (Boolean) -> Result<List<OnlineIptvList>>,
     onAddOnlineList: suspend (OnlineIptvList) -> Result<Int>,
     onStartJioServer: () -> Unit,
     onOpenJioLogin: () -> Unit,
@@ -449,6 +451,7 @@ fun SetupScreen(
             existingPlaylistIds = existingIds,
             onDismiss = { showFreeBrowser = false },
             onFetchCatalog = onFetchOnlineCatalog,
+            onFetchLanguages = onFetchOnlineLanguages,
             onAddOnlineList = onAddOnlineList
         )
     }

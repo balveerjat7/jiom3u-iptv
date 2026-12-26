@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import com.jiom3u.app.data.FreeIptvCatalogClient
+import com.jiom3u.app.model.FreeTvSource
 import com.jiom3u.app.model.JioTvServerStatus
 import com.jiom3u.app.model.OnlineIptvList
 import com.jiom3u.app.model.Playlist
@@ -95,7 +96,8 @@ fun PlaylistsScreen(
     onOpenJioLogin: () -> Unit,
     onLogoutJio: () -> Unit,
     onSyncJioChannels: () -> Unit,
-    onFetchOnlineCatalog: suspend () -> Result<List<OnlineIptvList>>,
+    onFetchOnlineCatalog: suspend (FreeTvSource, Boolean) -> Result<List<OnlineIptvList>>,
+    onFetchOnlineLanguages: suspend (Boolean) -> Result<List<OnlineIptvList>>,
     onAddOnlineList: suspend (OnlineIptvList) -> Result<Int>,
     onAddM3uUrl: (String, String, String) -> Unit,
     onImportM3uFile: (String, Uri) -> Unit,
@@ -401,6 +403,7 @@ fun PlaylistsScreen(
             existingPlaylistIds = existingIds,
             onDismiss = { showFreeBrowser = false },
             onFetchCatalog = onFetchOnlineCatalog,
+            onFetchLanguages = onFetchOnlineLanguages,
             onAddOnlineList = onAddOnlineList
         )
     }

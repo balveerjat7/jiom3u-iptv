@@ -1,5 +1,6 @@
 package com.jiom3u.app.data
 
+import com.jiom3u.app.model.FreeTvSource
 import com.jiom3u.app.model.OnlineIptvList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,23 +19,68 @@ class FreeIptvCatalogClient(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
+    @Volatile
+    private var cachedFreeCodecs: List<OnlineIptvList>? = null
+
+    @Volatile
+    private var cachedIptvOrg: List<OnlineIptvList>? = null
+
+    @Volatile
+    private var cachedLanguages: List<OnlineIptvList>? = null
+
     /**
-     * Fetches the live catalog of verified free public IPTV playlists directly from
-     * https://www.free-codecs.com/app/iptv-finder/data/summary.json
-     * Falls back to iptv-org's live public API if free-codecs is unreachable.
+     * Fetches the live catalog for either Free-Codecs IPTV Finder (verified working counts)
+     * or iptv-org live API (Countries, Categories, and 200+ Languages).
+     * Always falls back cleanly if the preferred source is unreachable.
      */
-    suspend fun fetchLiveCatalog(): Result<List<OnlineIptvList>> = withContext(Dispatchers.IO) {
-        val primary = runCatching { fetchFromFreeCodecs() }
-        if (primary.isSuccess && !primary.getOrNull().isNullOrEmpty()) {
-            return@withContext primary
+    suspend fun fetchLiveCatalog(
+        source: FreeTvSource = FreeTvSource.FREE_CODECS,
+        forceRefresh: Boolean = false
+    ): Result<List<OnlineIptvList>> = withContext(Dispatchers.IO) {
+        when (source) {
+            FreeTvSource.FREE_CODECS -> {
+                if (!forceRefresh) cachedFreeCodecs?.let { return@withContext Result.success(it) }
+                val primary = runCatching { fetchFromFreeCodecs() }
+                if (primary.isSuccess && !primary.getOrNull().isNullOrEmpty()) {
+                    val list = primary.getOrThrow()
+                    cachedFreeCodecs = list
+                    return@withContext Result.success(list)
+                }
+                val fallback = runCatching { fetchFromIptvOrgApi() }
+                if (fallback.isSuccess && !fallback.getOrNull().isNullOrEmpty()) {
+                    cachedIptvOrg = fallback.getOrThrow()
+                    return@withContext fallback
+                }
+                primary.exceptionOrNull()?.let { Result.failure(it) } ?: fallback
+            }
+            FreeTvSource.IPTV_ORG -> {
+                if (!forceRefresh) cachedIptvOrg?.let { return@withContext Result.success(it) }
+                val primary = runCatching { fetchFromIptvOrgApi() }
+                if (primary.isSuccess && !primary.getOrNull().isNullOrEmpty()) {
+                    val list = primary.getOrThrow()
+                    cachedIptvOrg = list
+                    return@withContext Result.success(list)
+                }
+                val fallback = runCatching { fetchFromFreeCodecs() }
+                if (fallback.isSuccess && !fallback.getOrNull().isNullOrEmpty()) {
+                    cachedFreeCodecs = fallback.getOrThrow()
+                    return@withContext fallback
+                }
+                primary.exceptionOrNull()?.let { Result.failure(it) } ?: fallback
+            }
         }
-        val fallback = runCatching { fetchFromIptvOrgApi() }
-        if (fallback.isSuccess && !fallback.getOrNull().isNullOrEmpty()) {
-            return@withContext fallback
-        }
-        primary.exceptionOrNull()?.let { Result.failure(it) }
-            ?: fallback
     }
+
+    /**
+     * Fetches live language playlists from iptv-org (only languages that actually have .m3u files).
+     */
+    suspend fun fetchLiveLanguages(forceRefresh: Boolean = false): Result<List<OnlineIptvList>> =
+        withContext(Dispatchers.IO) {
+            if (!forceRefresh) cachedLanguages?.let { return@withContext Result.success(it) }
+            val res = runCatching { fetchIptvOrgLanguages() }
+            res.onSuccess { if (it.isNotEmpty()) cachedLanguages = it }
+            res
+        }
 
     private fun fetchFromFreeCodecs(): List<OnlineIptvList> {
         val req = Request.Builder()
@@ -60,7 +106,6 @@ class FreeIptvCatalogClient(
                     key.startsWith("country:") -> {
                         val code = key.removePrefix("country:").lowercase(Locale.ROOT)
                         val name = countryDisplayName(code)
-                        val iptvOrgCode = code
                         result.add(
                             OnlineIptvList(
                                 id = "fc_country_$code",
@@ -68,7 +113,7 @@ class FreeIptvCatalogClient(
                                 kind = "country",
                                 code = code,
                                 url = "$FREE_CODECS_READY_BASE/country-$code.m3u",
-                                fallbackUrl = "$IPTV_ORG_BASE/countries/$iptvOrgCode.m3u",
+                                fallbackUrl = "$IPTV_ORG_BASE/countries/$code.m3u",
                                 workingCount = working,
                                 totalCount = total,
                                 checkedAt = checkedAt,
@@ -164,8 +209,86 @@ class FreeIptvCatalogClient(
                 }
             }
         }
+        // Include live languages directory right inside iptv-org catalog
+        runCatching {
+            result.addAll(fetchIptvOrgLanguages())
+        }.onSuccess {
+            val langs = result.filter { it.kind == "language" }
+            if (langs.isNotEmpty()) cachedLanguages = langs
+        }
         return result.sortedWith(
             compareByDescending<OnlineIptvList> { it.kind == "country" && it.code == "in" }
+                .thenByDescending { it.kind == "language" && it.code == "hin" }
+                .thenByDescending { it.workingCount }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+        )
+    }
+
+    private fun fetchIptvOrgLanguages(): List<OnlineIptvList> {
+        // 1. Load code -> display name mapping from iptv-org languages.json
+        val nameMap = HashMap<String, String>()
+        runCatching {
+            val req = Request.Builder()
+                .url("$IPTV_ORG_API/languages.json")
+                .header("User-Agent", USER_AGENT)
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val arr = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonArray
+                    arr.forEach { el ->
+                        val o = el.jsonObject
+                        val code = o["code"]?.jsonPrimitive?.content?.lowercase(Locale.ROOT) ?: return@forEach
+                        val name = o["name"]?.jsonPrimitive?.content?.trim().orEmpty()
+                        if (name.isNotBlank()) nameMap[code] = name
+                    }
+                }
+            }
+        }
+
+        // 2. Fetch ONLY languages that actually have a published .m3u file on iptv-org gh-pages
+        val req = Request.Builder()
+            .url(IPTV_ORG_GH_LANGUAGES_URL)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/vnd.github+json")
+            .get()
+            .build()
+        val entries = mutableListOf<Pair<String, Int>>()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) error("iptv-org languages list HTTP ${resp.code}")
+            val arr = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonArray
+            arr.forEach { el ->
+                val o = el.jsonObject
+                val fileName = o["name"]?.jsonPrimitive?.content ?: return@forEach
+                if (!fileName.endsWith(".m3u", ignoreCase = true)) return@forEach
+                val sizeBytes = o["size"]?.jsonPrimitive?.intOrNull ?: 0
+                val code = fileName.removeSuffix(".m3u").lowercase(Locale.ROOT)
+                if (sizeBytes > 100) entries.add(code to sizeBytes)
+            }
+        }
+
+        val indianPriority = setOf("hin", "tam", "tel", "ben", "mar", "pan", "mal", "kan", "guj", "ori", "urd", "bho", "asm")
+        return entries.map { (code, sizeBytes) ->
+            val rawName = nameMap[code] ?: code.uppercase(Locale.ROOT)
+            val displayName = if (code == "pan") "Punjabi" else rawName
+            // Rough channel count estimate from M3U size (~260 bytes/entry) for sorting
+            val estChannels = (sizeBytes / 260).coerceAtLeast(1)
+            OnlineIptvList(
+                id = "fc_lang_$code",
+                name = "$displayName TV",
+                kind = "language",
+                code = code,
+                url = "$IPTV_ORG_BASE/languages/$code.m3u",
+                fallbackUrl = "",
+                defaultLanguage = displayName,
+                workingCount = estChannels,
+                totalCount = 0,
+                sourceLabel = "iptv-org language"
+            )
+        }.sortedWith(
+            compareByDescending<OnlineIptvList> { it.code == "hin" }
+                .thenByDescending { it.code in indianPriority }
+                .thenByDescending { it.workingCount }
                 .thenBy { it.name.lowercase(Locale.ROOT) }
         )
     }
@@ -178,11 +301,13 @@ class FreeIptvCatalogClient(
 
     companion object {
         const val FREE_CODECS_FINDER_PAGE = "https://www.free-codecs.com/app/iptv-finder/"
+        const val IPTV_ORG_PAGE = "https://github.com/iptv-org/iptv"
         const val FREE_CODECS_SUMMARY_URL = "https://www.free-codecs.com/app/iptv-finder/data/summary.json"
         const val FREE_CODECS_READY_BASE = "https://www.free-codecs.com/app/iptv-finder/data/ready"
         const val IPTV_ORG_BASE = "https://iptv-org.github.io/iptv"
         const val IPTV_ORG_API = "https://iptv-org.github.io/api"
+        private const val IPTV_ORG_GH_LANGUAGES_URL = "https://api.github.com/repos/iptv-org/iptv/contents/languages?ref=gh-pages"
         const val DEFAULT_INDIA_VERIFIED_ID = "fc_country_in"
-        private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) JioM3U/1.10"
+        private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) JioM3U/1.11"
     }
 }

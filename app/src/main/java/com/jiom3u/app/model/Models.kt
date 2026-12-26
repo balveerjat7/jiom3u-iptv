@@ -141,13 +141,20 @@ data class AppSettings(
 )
 
 @Serializable
+enum class FreeTvSource(val label: String) {
+    FREE_CODECS("Free-Codecs"),
+    IPTV_ORG("iptv-org")
+}
+
+@Serializable
 data class OnlineIptvList(
     val id: String,
     val name: String,
-    val kind: String, // "country" or "category"
+    val kind: String, // "country", "category", or "language"
     val code: String,
     val url: String,
     val fallbackUrl: String = "",
+    val defaultLanguage: String = "",
     val workingCount: Int = 0,
     val totalCount: Int = 0,
     val checkedAt: Long = 0L,

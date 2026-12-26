@@ -455,8 +455,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _showSetupWizard.value = false
     }
 
-    suspend fun fetchOnlineFreeCatalog(): Result<List<com.jiom3u.app.model.OnlineIptvList>> =
-        repository.fetchOnlineFreeCatalog()
+    suspend fun fetchOnlineFreeCatalog(
+        source: com.jiom3u.app.model.FreeTvSource = com.jiom3u.app.model.FreeTvSource.FREE_CODECS,
+        forceRefresh: Boolean = false
+    ): Result<List<com.jiom3u.app.model.OnlineIptvList>> =
+        repository.fetchOnlineFreeCatalog(source = source, forceRefresh = forceRefresh)
+
+    suspend fun fetchOnlineLanguages(forceRefresh: Boolean = false): Result<List<com.jiom3u.app.model.OnlineIptvList>> =
+        repository.fetchOnlineLanguages(forceRefresh = forceRefresh)
 
     suspend fun addOnlineFreeListSuspend(item: com.jiom3u.app.model.OnlineIptvList): Result<Int> {
         val res = repository.addOrSyncOnlineList(item)

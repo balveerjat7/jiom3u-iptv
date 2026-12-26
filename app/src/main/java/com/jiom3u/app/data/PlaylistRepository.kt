@@ -217,8 +217,14 @@ class PlaylistRepository(
 
     private val catalogClient = FreeIptvCatalogClient(httpClient)
 
-    suspend fun fetchOnlineFreeCatalog(): Result<List<com.jiom3u.app.model.OnlineIptvList>> =
-        catalogClient.fetchLiveCatalog()
+    suspend fun fetchOnlineFreeCatalog(
+        source: com.jiom3u.app.model.FreeTvSource = com.jiom3u.app.model.FreeTvSource.FREE_CODECS,
+        forceRefresh: Boolean = false
+    ): Result<List<com.jiom3u.app.model.OnlineIptvList>> =
+        catalogClient.fetchLiveCatalog(source = source, forceRefresh = forceRefresh)
+
+    suspend fun fetchOnlineLanguages(forceRefresh: Boolean = false): Result<List<com.jiom3u.app.model.OnlineIptvList>> =
+        catalogClient.fetchLiveLanguages(forceRefresh = forceRefresh)
 
     suspend fun addOrSyncOnlineList(item: com.jiom3u.app.model.OnlineIptvList): Result<Int> =
         withContext(Dispatchers.IO) {
@@ -232,7 +238,7 @@ class PlaylistRepository(
                 for (url in candidates) {
                     val attempt = runCatching {
                         val text = downloadText(url)
-                        val p = M3uParser.parse(item.id, text)
+                        val p = M3uParser.parse(item.id, text, defaultLanguage = item.defaultLanguage)
                         if (p.channels.isEmpty()) error("Playlist empty at $url")
                         p
                     }
@@ -296,7 +302,13 @@ class PlaylistRepository(
                     }
                     else -> ""
                 }
-                val isOnlineManaged = fallbackUrl.isNotBlank()
+                val isLanguageList = playlist.id.startsWith("fc_lang_")
+                val defaultLang = if (isLanguageList) {
+                    playlist.name.removeSuffix(" TV").trim()
+                } else {
+                    ""
+                }
+                val isOnlineManaged = fallbackUrl.isNotBlank() || isLanguageList
                 val candidates = listOf(playlist.sourceUrl, fallbackUrl)
                     .filter { it.isNotBlank() }
                     .distinct()
@@ -306,7 +318,7 @@ class PlaylistRepository(
                 for (url in candidates) {
                     val attempt = runCatching {
                         val text = downloadText(url)
-                        val p = M3uParser.parse(playlist.id, text)
+                        val p = M3uParser.parse(playlist.id, text, defaultLanguage = defaultLang)
                         if (p.channels.isEmpty()) error("Playlist empty at $url")
                         p
                     }
