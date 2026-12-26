@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
                 val protectionUnlocked by viewModel.protectionUnlocked.collectAsState()
                 val isLocked by viewModel.isLocked.collectAsState()
                 val isBusy by viewModel.isBusy.collectAsState()
+                val isLoadingFreeChannels by viewModel.isLoadingFreeChannels.collectAsState()
                 val inPip by isInPipModeState
 
                 val snackbarHostState = remember { SnackbarHostState() }
@@ -240,6 +241,7 @@ class MainActivity : ComponentActivity() {
                                     searchQuery = searchQuery,
                                     preferGridView = settings.preferGridView,
                                     serverStatus = serverStatus,
+                                    isLoadingFreeChannels = isLoadingFreeChannels,
                                     nowPlayingLookup = { ch -> viewModel.repository.getCurrentProgramFor(ch, nowPlaying) },
                                     nextPlayingLookup = { ch -> viewModel.repository.getNextProgramFor(ch, nextPlaying) },
                                     onPrefetchEpg = { ch -> viewModel.prefetchEpgFor(ch) },
@@ -252,6 +254,7 @@ class MainActivity : ComponentActivity() {
                                     onToggleFavorite = { viewModel.toggleFavorite(it) },
                                     onEditChannel = { editingChannel = it },
                                     onOpenJioLogin = { showJioLogin = true },
+                                    onLoadFreeChannels = { viewModel.loadDefaultFreePlaylists(silent = false) },
                                     onOpenPlaylists = { selectedTab = 2 },
                                     inlinePlayerSlot = if (activePlayback != null && sharedPlayerState != null) {
                                         {
@@ -296,6 +299,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenJioLogin = { showJioLogin = true },
                                     onLogoutJio = { viewModel.logoutJio() },
                                     onSyncJioChannels = { viewModel.syncJioChannels() },
+                                    onAddFreePreset = { viewModel.addFreePreset(it) },
                                     onAddM3uUrl = { n, u, e -> viewModel.addM3uUrl(n, u, e) },
                                     onImportM3uFile = { n, uri -> viewModel.importM3uFile(n, uri) },
                                     onAddXtream = { n, h, u, p -> viewModel.addXtream(n, h, u, p) },

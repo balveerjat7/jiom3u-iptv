@@ -137,12 +137,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    private val _isLoadingFreeChannels = MutableStateFlow(false)
+    val isLoadingFreeChannels: StateFlow<Boolean> = _isLoadingFreeChannels.asStateFlow()
+
     init {
         viewModelScope.launch {
             repository.loadFromCache()
-            if (settingsStore.current.jioUseRemoteServer) {
+            // Auto-preload Free Live TV (no login required) on first launch so users can watch immediately
+            val s = settingsStore.current
+            val hasFreeChannels = allChannels.value.any { !it.isJioChannel }
+            if (!s.freeDefaultsBootstrapped && !hasFreeChannels) {
+                launch { loadDefaultFreePlaylists(silent = true) }
+            }
+            if (s.jioUseRemoteServer) {
                 serverManager.checkRemoteHealth()
-            } else if (settingsStore.current.jioAutoStart) {
+            } else if (s.jioAutoStart) {
                 serverManager.requestServiceStart()
             }
         }
@@ -422,6 +431,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun loadDefaultFreePlaylists(silent: Boolean = false) {
+        viewModelScope.launch {
+            _isLoadingFreeChannels.value = true
+            val defaults = com.jiom3u.app.model.BUILTIN_FREE_PRESETS.filter { it.autoLoadOnFirstLaunch }
+            var total = 0
+            defaults.forEach { preset ->
+                val res = repository.addOrSyncPresetPlaylist(preset)
+                res.onSuccess { count -> total += count }
+                    .onFailure {
+                        if (!silent) emitMessage("Failed to load ${preset.name}: ${it.message}")
+                    }
+            }
+            if (total > 0) {
+                settingsStore.update { it.copy(freeDefaultsBootstrapped = true) }
+                if (!silent) emitMessage("Loaded $total free live channels (no login needed)")
+            }
+            _isLoadingFreeChannels.value = false
+        }
+    }
+
+    fun addFreePreset(preset: com.jiom3u.app.model.FreePlaylistPreset) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.addOrSyncPresetPlaylist(preset)
+            _isBusy.value = false
+            res.onSuccess { count ->
+                if (preset.autoLoadOnFirstLaunch) {
+                    settingsStore.update { it.copy(freeDefaultsBootstrapped = true) }
+                }
+                emitMessage("${preset.name} ready ($count channels)")
+            }.onFailure {
+                emitMessage("Failed to load ${preset.name}: ${it.message}")
+            }
+        }
+    }
+
     fun addM3uUrl(name: String, url: String, epgUrl: String) {
         viewModelScope.launch {
             _isBusy.value = true
@@ -468,6 +513,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deletePlaylist(playlist: Playlist) {
         viewModelScope.launch {
+            if (com.jiom3u.app.model.BUILTIN_FREE_PRESETS.any { it.id == playlist.id && it.autoLoadOnFirstLaunch }) {
+                settingsStore.update { it.copy(freeDefaultsBootstrapped = true) }
+            }
             repository.deletePlaylist(playlist.id)
             emitMessage("Removed ${playlist.name}")
         }

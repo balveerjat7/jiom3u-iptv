@@ -215,13 +215,40 @@ class PlaylistRepository(
             }
         }
 
+    suspend fun addOrSyncPresetPlaylist(preset: com.jiom3u.app.model.FreePlaylistPreset): Result<Int> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val text = downloadText(preset.m3uUrl)
+                val parsed = M3uParser.parse(preset.id, text, defaultLanguage = preset.defaultLanguage)
+                val playlist = Playlist(
+                    id = preset.id,
+                    name = preset.name,
+                    type = PlaylistType.M3U_URL,
+                    sourceUrl = preset.m3uUrl,
+                    epgUrl = "",
+                    enabled = true,
+                    channelCount = parsed.channels.size,
+                    lastSyncedAt = System.currentTimeMillis()
+                )
+                db.upsertPlaylist(playlist)
+                db.replaceChannelsForPlaylist(preset.id, parsed.channels, "")
+                refreshFlows()
+                parsed.channels.size
+            }
+        }
+
     suspend fun refreshPlaylist(playlist: Playlist): Result<Int> = withContext(Dispatchers.IO) {
         when (playlist.type) {
             PlaylistType.JIOTV_GO -> syncJioTvChannels()
             PlaylistType.M3U_URL -> runCatching {
+                val preset = com.jiom3u.app.model.BUILTIN_FREE_PRESETS.firstOrNull { it.id == playlist.id }
                 val text = downloadText(playlist.sourceUrl)
-                val parsed = M3uParser.parse(playlist.id, text)
-                val epgUrl = playlist.epgUrl.ifBlank { parsed.epgUrl }
+                val parsed = M3uParser.parse(
+                    playlist.id,
+                    text,
+                    defaultLanguage = preset?.defaultLanguage.orEmpty()
+                )
+                val epgUrl = if (preset != null) "" else playlist.epgUrl.ifBlank { parsed.epgUrl }
                 db.replaceChannelsForPlaylist(playlist.id, parsed.channels, epgUrl)
                 refreshFlows()
                 parsed.channels.size

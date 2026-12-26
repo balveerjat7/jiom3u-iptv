@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -95,6 +96,7 @@ fun HomeScreen(
     searchQuery: String,
     preferGridView: Boolean,
     serverStatus: JioTvServerStatus,
+    isLoadingFreeChannels: Boolean = false,
     nowPlayingLookup: (Channel) -> EpgProgram?,
     nextPlayingLookup: (Channel) -> EpgProgram?,
     onPrefetchEpg: (Channel) -> Unit,
@@ -107,10 +109,12 @@ fun HomeScreen(
     onToggleFavorite: (Channel) -> Unit,
     onEditChannel: (Channel) -> Unit,
     onOpenJioLogin: () -> Unit,
+    onLoadFreeChannels: () -> Unit = {},
     onOpenPlaylists: () -> Unit,
     inlinePlayerSlot: (@Composable () -> Unit)? = null
 ) {
     var searchExpanded by remember { mutableStateOf(false) }
+    var bannerDismissed by remember { mutableStateOf(false) }
     val timeFmt = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
 
     Column(
@@ -139,8 +143,10 @@ fun HomeScreen(
                 Column {
                     Text("JioM3U", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary, letterSpacing = (-0.4).sp)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onOpenPlaylists() }) {
+                        val hasFree = channels.any { !it.isJioChannel }
                         val dotColor = when {
                             serverStatus.state == ServerRunState.RUNNING && serverStatus.isLoggedIn -> AccentGreen
+                            hasFree -> AccentGreen
                             serverStatus.state == ServerRunState.RUNNING -> AccentAmber
                             serverStatus.state == ServerRunState.STARTING -> AccentCyan
                             else -> AccentLive
@@ -150,9 +156,10 @@ fun HomeScreen(
                         Text(
                             when {
                                 serverStatus.state == ServerRunState.RUNNING && serverStatus.isLoggedIn -> "JioTV Ready • ${channels.size}"
-                                serverStatus.state == ServerRunState.RUNNING -> "JioTV Login Needed"
+                                hasFree -> "Free Live TV • ${channels.size} (No Login)"
+                                serverStatus.state == ServerRunState.RUNNING -> "JioTV Login Optional"
                                 serverStatus.state == ServerRunState.STARTING -> "Starting JioTV Go..."
-                                else -> "Server Offline"
+                                else -> "Offline • Tap for Free TV"
                             },
                             fontSize = 11.sp,
                             color = TextSecondary
@@ -275,29 +282,43 @@ fun HomeScreen(
             }
         }
 
-        // Prompt banner only if JioTV Go server is running, not logged in, and no JioTV channels are loaded
+        // Optional JioTV banner (free live TV already works without any login)
         val hasJioChannelsLoaded = channels.any { it.isJioChannel }
-        if (serverStatus.state == ServerRunState.RUNNING && !serverStatus.isLoggedIn && !hasJioChannelsLoaded && selectedPlaylistId != "M3U_ONLY") {
+        val hasFreeChannelsLoaded = channels.any { !it.isJioChannel }
+        if (!bannerDismissed && serverStatus.state == ServerRunState.RUNNING && !serverStatus.isLoggedIn && !hasJioChannelsLoaded && selectedPlaylistId != "M3U_ONLY") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Brush.horizontalGradient(listOf(Color(0xFF172554), Color(0xFF1E293B))))
-                    .border(1.dp, AccentCyan.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .border(1.dp, (if (hasFreeChannelsLoaded) AccentGreen else AccentCyan).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Connect your JioTV account", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text("Login with OTP to load 800+ JioTV channels", color = TextSecondary, fontSize = 11.sp)
+                    Text(
+                        if (hasFreeChannelsLoaded) "Free Live TV Ready (No Login)" else "Connect JioTV (Optional)",
+                        color = TextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.5.sp
+                    )
+                    Text(
+                        if (hasFreeChannelsLoaded) "Optional: Login with JioTV OTP for 800+ extra channels" else "Login with OTP or tap Load Free TV below",
+                        color = TextSecondary,
+                        fontSize = 10.5.sp
+                    )
                 }
                 Button(
                     onClick = onOpenJioLogin,
                     colors = ButtonDefaults.buttonColors(containerColor = AccentCyan),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(32.dp)
                 ) {
-                    Text("Login", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = BgDeep)
+                    Text("JioTV", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = BgDeep)
+                }
+                IconButton(onClick = { bannerDismissed = true }, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = TextMuted, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -345,8 +366,20 @@ fun HomeScreen(
 
         Spacer(Modifier.height(4.dp))
 
-        if (channels.isEmpty()) {
-            EmptyChannelsState(onOpenPlaylists = onOpenPlaylists, onOpenJioLogin = onOpenJioLogin)
+        if (channels.isEmpty() && isLoadingFreeChannels) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(color = AccentCyan, modifier = Modifier.size(34.dp), strokeWidth = 3.dp)
+                    Text("Loading Free Live TV (No Login Needed)...", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                    Text("Fetching 800+ public Indian channels", color = TextMuted, fontSize = 11.5.sp)
+                }
+            }
+        } else if (channels.isEmpty()) {
+            EmptyChannelsState(
+                onLoadFreeChannels = onLoadFreeChannels,
+                onOpenPlaylists = onOpenPlaylists,
+                onOpenJioLogin = onOpenJioLogin
+            )
         } else if (preferGridView) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 122.dp),
@@ -664,7 +697,11 @@ fun MiniBadge(label: String, color: Color) {
 }
 
 @Composable
-private fun EmptyChannelsState(onOpenPlaylists: () -> Unit, onOpenJioLogin: () -> Unit) {
+private fun EmptyChannelsState(
+    onLoadFreeChannels: () -> Unit,
+    onOpenPlaylists: () -> Unit,
+    onOpenJioLogin: () -> Unit
+) {
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -681,14 +718,23 @@ private fun EmptyChannelsState(onOpenPlaylists: () -> Unit, onOpenJioLogin: () -
             Icon(Icons.Default.LiveTv, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(32.dp))
         }
         Spacer(Modifier.height(16.dp))
-        Text("No Channels Loaded Yet", style = MaterialTheme.typography.titleMedium)
+        Text("Ready to Watch Live TV", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
         Text(
-            "Login to the built-in JioTV Go server with OTP, or add any M3U / Xtream playlist to start watching.",
+            "Load 800+ free public Indian channels instantly with no login, or connect JioTV Go / add M3U & Xtream playlists.",
             color = TextSecondary,
-            style = MaterialTheme.typography.bodyMedium
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
         Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = onLoadFreeChannels,
+            colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+            modifier = Modifier.fillMaxWidth(0.82f)
+        ) {
+            Text("Load Free Live TV (No Login)", color = BgDeep, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = onOpenJioLogin,
@@ -697,7 +743,7 @@ private fun EmptyChannelsState(onOpenPlaylists: () -> Unit, onOpenJioLogin: () -
             Button(
                 onClick = onOpenPlaylists,
                 colors = ButtonDefaults.buttonColors(containerColor = BgCard)
-            ) { Text("Add M3U / Xtream", color = TextPrimary) }
+            ) { Text("Free Servers / M3U", color = TextPrimary) }
         }
     }
 }

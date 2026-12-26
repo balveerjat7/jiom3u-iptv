@@ -124,5 +124,84 @@ data class AppSettings(
     val preferGridView: Boolean = false,
     val pinLockEnabled: Boolean = false,
     val pinHash: String = "",
-    val selectedPlaylistFilter: String = "ALL"
+    val selectedPlaylistFilter: String = "ALL",
+    val freeDefaultsBootstrapped: Boolean = false
+)
+
+data class FreePlaylistPreset(
+    val id: String,
+    val name: String,
+    val description: String,
+    val m3uUrl: String,
+    val badge: String = "FREE",
+    val defaultLanguage: String = "",
+    val autoLoadOnFirstLaunch: Boolean = false
+)
+
+val BUILTIN_FREE_PRESETS: List<FreePlaylistPreset> = listOf(
+    FreePlaylistPreset(
+        id = "free_iptv_india",
+        name = "Free Live TV — India",
+        description = "800+ free-to-air Indian channels (News, Music, Movies, Entertainment)",
+        m3uUrl = "https://iptv-org.github.io/iptv/countries/in.m3u",
+        badge = "INDIA",
+        autoLoadOnFirstLaunch = true
+    ),
+    FreePlaylistPreset(
+        id = "free_iptv_hindi",
+        name = "Free Hindi TV",
+        description = "340+ Hindi free public channels (no login needed)",
+        m3uUrl = "https://iptv-org.github.io/iptv/languages/hin.m3u",
+        badge = "HINDI",
+        defaultLanguage = "Hindi"
+    ),
+    FreePlaylistPreset(
+        id = "free_iptv_global",
+        name = "Free-TV Global",
+        description = "2,200+ curated free-to-air channels from around the world",
+        m3uUrl = "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
+        badge = "GLOBAL"
+    ),
+    FreePlaylistPreset(
+        id = "free_iptv_news",
+        name = "Free Global News",
+        description = "1,000+ live public news channels worldwide",
+        m3uUrl = "https://iptv-org.github.io/iptv/categories/news.m3u",
+        badge = "NEWS"
+    ),
+    FreePlaylistPreset(
+        id = "free_iptv_movies",
+        name = "Free Movies",
+        description = "770+ free public movie streams",
+        m3uUrl = "https://iptv-org.github.io/iptv/categories/movies.m3u",
+        badge = "MOVIES"
+    ),
+    FreePlaylistPreset(
+        id = "free_iptv_music",
+        name = "Free Music",
+        description = "770+ live 24x7 music channels",
+        m3uUrl = "https://iptv-org.github.io/iptv/categories/music.m3u",
+        badge = "MUSIC"
+    ),
+    FreePlaylistPreset(
+        id = "free_iptv_sports",
+        name = "Free Sports",
+        description = "540+ free public sports channels",
+        m3uUrl = "https://iptv-org.github.io/iptv/categories/sports.m3u",
+        badge = "SPORTS"
+    ),
+    FreePlaylistPreset(
+        id = "free_iptv_kids",
+        name = "Free Kids",
+        description = "460+ family & kids free-to-air channels",
+        m3uUrl = "https://iptv-org.github.io/iptv/categories/kids.m3u",
+        badge = "KIDS"
+    ),
+    FreePlaylistPreset(
+        id = "free_iptv_docs",
+        name = "Free Documentary",
+        description = "230+ science, nature & documentary streams",
+        m3uUrl = "https://iptv-org.github.io/iptv/categories/documentary.m3u",
+        badge = "DOCS"
+    )
 )

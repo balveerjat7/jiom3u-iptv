@@ -11,7 +11,7 @@ data class ParsedM3uPlaylist(
 object M3uParser {
     private val attrRegex = Regex("""([a-zA-Z0-9_-]+)\s*=\s*"([^"]*)"""")
 
-    fun parse(playlistId: String, content: String): ParsedM3uPlaylist {
+    fun parse(playlistId: String, content: String, defaultLanguage: String = ""): ParsedM3uPlaylist {
         val channels = ArrayList<Channel>(256)
         var epgUrl = ""
 
@@ -19,7 +19,7 @@ object M3uParser {
         var pendingTvgId = ""
         var pendingLogo = ""
         var pendingGroup = "General"
-        var pendingLanguage = ""
+        var pendingLanguage = defaultLanguage
         var pendingCatchupSource = ""
         var pendingCatchupDays = 0
         var pendingManifestType = ""
@@ -34,7 +34,7 @@ object M3uParser {
             pendingTvgId = ""
             pendingLogo = ""
             pendingGroup = "General"
-            pendingLanguage = ""
+            pendingLanguage = defaultLanguage
             pendingCatchupSource = ""
             pendingCatchupDays = 0
             pendingManifestType = ""
@@ -63,8 +63,13 @@ object M3uParser {
                     val displayName = if (commaIdx >= 0) line.substring(commaIdx + 1).trim() else ""
                     pendingTvgId = attrs["tvg-id"].orEmpty()
                     pendingLogo = attrs["tvg-logo"].orEmpty()
-                    pendingGroup = attrs["group-title"].orEmpty().ifBlank { "General" }
-                    pendingLanguage = attrs["tvg-language"].orEmpty()
+                    val rawGroup = attrs["group-title"].orEmpty().trim()
+                    pendingGroup = if (rawGroup.isBlank() || rawGroup.equals("Undefined", ignoreCase = true)) {
+                        "General"
+                    } else {
+                        rawGroup
+                    }
+                    pendingLanguage = attrs["tvg-language"].orEmpty().trim().ifBlank { defaultLanguage }
                     pendingCatchupSource = attrs["catchup-source"].orEmpty()
                     pendingCatchupDays = attrs["catchup-days"]?.toIntOrNull() ?: 0
                     pendingName = displayName.ifBlank { attrs["tvg-name"].orEmpty() }.ifBlank { "Channel ${idx + 1}" }

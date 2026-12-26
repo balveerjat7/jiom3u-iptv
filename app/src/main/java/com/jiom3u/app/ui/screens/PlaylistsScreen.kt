@@ -31,10 +31,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -54,10 +56,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
+import com.jiom3u.app.model.BUILTIN_FREE_PRESETS
+import com.jiom3u.app.model.FreePlaylistPreset
 import com.jiom3u.app.model.JioTvServerStatus
 import com.jiom3u.app.model.Playlist
 import com.jiom3u.app.model.PlaylistType
@@ -88,6 +94,7 @@ fun PlaylistsScreen(
     onOpenJioLogin: () -> Unit,
     onLogoutJio: () -> Unit,
     onSyncJioChannels: () -> Unit,
+    onAddFreePreset: (FreePlaylistPreset) -> Unit,
     onAddM3uUrl: (String, String, String) -> Unit,
     onImportM3uFile: (String, Uri) -> Unit,
     onAddXtream: (String, String, String, String) -> Unit,
@@ -97,6 +104,7 @@ fun PlaylistsScreen(
     onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     var showAddM3u by remember { mutableStateOf(false) }
     var showAddXtream by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
@@ -113,6 +121,8 @@ fun PlaylistsScreen(
         onNotify("Copied $label")
     }
 
+    val existingIds = remember(playlists) { playlists.map { it.id }.toSet() }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(BgDeep),
         contentPadding = PaddingValues(16.dp),
@@ -120,7 +130,7 @@ fun PlaylistsScreen(
     ) {
         item {
             Text("Sources & Playlists", style = MaterialTheme.typography.headlineSmall)
-            Text("Built-in JioTV Go server + unlimited M3U & Xtream playlists", style = MaterialTheme.typography.bodySmall)
+            Text("Free public TV (no login) + optional JioTV Go + M3U & Xtream", style = MaterialTheme.typography.bodySmall)
         }
 
         // Built-in JioTV Go Control Card
@@ -153,18 +163,18 @@ fun PlaylistsScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            if (serverStatus.isRemoteMode) "JioTV Go (Remote)" else "JioTV Go (Built-in)",
+                            if (serverStatus.isRemoteMode) "JioTV Go (Remote)" else "JioTV Go (Built-in • Optional)",
                             color = TextPrimary,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
+                            fontSize = 15.5.sp
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                "${serverStatus.state.name} • ${if (serverStatus.isLoggedIn) "Logged In" else "Not Logged In"}",
+                                "${serverStatus.state.name} • ${if (serverStatus.isLoggedIn) "Logged In" else "Not Logged In (OTP optional)"}",
                                 color = TextSecondary,
-                                fontSize = 12.sp
+                                fontSize = 11.5.sp
                             )
                         }
                     }
@@ -281,6 +291,83 @@ fun PlaylistsScreen(
                     modifier = Modifier.weight(1f),
                     onClick = { showAddXtream = true }
                 )
+            }
+        }
+
+        // Curated Free Public TV Servers (No Login Required)
+        item {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Public, contentDescription = null, tint = AccentGreen, modifier = Modifier.size(18.dp))
+                    Text(
+                        "Free Public TV Servers (No Login)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    "Powered by iptv-org & Free-TV • Same free catalog as free-codecs IPTV Finder ↗",
+                    color = AccentCyan.copy(alpha = 0.85f),
+                    fontSize = 11.sp,
+                    modifier = Modifier.clickable {
+                        runCatching { uriHandler.openUri("https://www.free-codecs.com/app/iptv-finder/playlist/") }
+                    }
+                )
+            }
+        }
+
+        items(BUILTIN_FREE_PRESETS, key = { "preset_${it.id}" }) { preset ->
+            val isAdded = preset.id in existingIds
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(BgCard)
+                    .border(
+                        width = 1.dp,
+                        color = if (isAdded) AccentGreen.copy(alpha = 0.4f) else BorderSubtle,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            preset.name,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        MiniBadge(preset.badge, AccentGreen)
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(preset.description, color = TextMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                if (isAdded) {
+                    OutlinedButton(
+                        onClick = { onAddFreePreset(preset) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, tint = AccentGreen, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("Sync", fontSize = 11.sp, color = AccentGreen)
+                    }
+                } else {
+                    Button(
+                        onClick = { onAddFreePreset(preset) },
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text("Add", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = BgDeep)
+                    }
+                }
             }
         }
 

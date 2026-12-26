@@ -266,7 +266,7 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("JioM3U IPTV v1.6.2", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("JioM3U IPTV v1.7.0", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text("Bundled JioTV Go v3.22.0 • Media3 ExoPlayer • M3U/Xtream/XMLTV", color = TextMuted, fontSize = 11.sp)
             }
         }
