@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
@@ -105,6 +106,8 @@ fun PlaylistsScreen(
     onRefreshPlaylist: (Playlist) -> Unit,
     onTogglePlaylistEnabled: (Playlist, Boolean) -> Unit,
     onDeletePlaylist: (Playlist) -> Unit,
+    onCheckAllDead: () -> Unit = {},
+    onCheckPlaylistDead: (Playlist) -> Unit = {},
     onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -356,12 +359,33 @@ fun PlaylistsScreen(
         }
 
         item {
-            Text(
-                "Configured Playlists (${playlists.size})",
-                style = MaterialTheme.typography.titleSmall,
-                color = TextSecondary,
-                modifier = Modifier.padding(top = 6.dp)
-            )
+            val hasFreePlaylists = playlists.any { it.type != PlaylistType.JIOTV_GO && it.enabled }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "Configured Playlists (${playlists.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextSecondary
+                )
+                if (hasFreePlaylists) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(AccentCyan.copy(alpha = 0.14f))
+                            .border(1.dp, AccentCyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .clickable { onCheckAllDead() }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Default.NetworkCheck, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(14.dp))
+                        Text("Check Dead", color = AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
         }
 
         items(playlists, key = { it.id }) { pl ->
@@ -381,6 +405,11 @@ fun PlaylistsScreen(
                     }
                     Spacer(Modifier.height(2.dp))
                     Text("${pl.channelCount} channels", color = TextMuted, fontSize = 11.5.sp)
+                }
+                if (pl.type != PlaylistType.JIOTV_GO) {
+                    IconButton(onClick = { onCheckPlaylistDead(pl) }) {
+                        Icon(Icons.Default.NetworkCheck, contentDescription = "Check dead channels", tint = AccentGreen, modifier = Modifier.size(19.dp))
+                    }
                 }
                 IconButton(onClick = { onRefreshPlaylist(pl) }) {
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = AccentCyan, modifier = Modifier.size(19.dp))

@@ -120,7 +120,9 @@ fun PlayerScreen(
     var hudLabel by remember { mutableStateOf<String?>(null) }
     var hudProgress by remember { mutableFloatStateOf(0f) }
     var hudIcon by remember { mutableStateOf("volume") }
-    var channelSwipeToast by remember { mutableStateOf<String?>(null) }
+    var hudPreviewChannel by remember { mutableStateOf<Channel?>(null) }
+    var channelSwipeToast by remember { mutableStateOf<Channel?>(null) }
+    var lastMountedChannelId by remember { mutableStateOf(playback.channel.id) }
 
     // Continuous float accumulators for smooth volume/brightness swipe
     var brightnessFloat by remember {
@@ -194,10 +196,18 @@ fun PlayerScreen(
         }
     }
 
+    LaunchedEffect(channel.id) {
+        if (channel.id != lastMountedChannelId) {
+            lastMountedChannelId = channel.id
+            channelSwipeToast = channel
+        }
+    }
+
     LaunchedEffect(hudLabel, hudProgress) {
         if (hudLabel != null) {
             delay(1100)
             hudLabel = null
+            hudPreviewChannel = null
         }
     }
 
@@ -285,6 +295,7 @@ fun PlayerScreen(
                                     win.attributes = lp
                                 }
                                 hudIcon = "brightness"
+                                hudPreviewChannel = null
                                 hudProgress = brightnessFloat
                                 hudLabel = "Brightness ${(brightnessFloat * 100).roundToInt()}%"
                             }
@@ -300,6 +311,7 @@ fun PlayerScreen(
                                     playerState.isMuted = targetStep == 0
                                 }
                                 hudIcon = "volume"
+                                hudPreviewChannel = null
                                 hudProgress = volumeFloat
                                 hudLabel = "Volume ${(volumeFloat * 100).roundToInt()}%"
                             }
@@ -308,8 +320,9 @@ fun PlayerScreen(
                                 change.consume()
                                 hudIcon = "channel"
                                 val preview = if (totalDx < 0) nextChannelPreview else prevChannelPreview
+                                hudPreviewChannel = preview
                                 if (preview != null) {
-                                    hudLabel = if (totalDx < 0) "Next → ${preview.name}" else "← Prev: ${preview.name}"
+                                    hudLabel = if (totalDx < 0) "NEXT CHANNEL →" else "← PREVIOUS CHANNEL"
                                 }
                             }
 
@@ -319,11 +332,22 @@ fun PlayerScreen(
                     onDragEnd = {
                         if (dragMode == DragMode.CHANNEL_SWIPE && abs(totalDx) > 100f) {
                             val switched = if (totalDx < 0) onSwipeChannel(+1) else onSwipeChannel(-1)
-                            if (switched != null) channelSwipeToast = switched.name
+                            if (switched != null) {
+                                channelSwipeToast = switched
+                                hudLabel = null
+                                hudPreviewChannel = null
+                            }
+                        } else if (dragMode == DragMode.CHANNEL_SWIPE) {
+                            hudLabel = null
+                            hudPreviewChannel = null
                         }
                         dragMode = DragMode.NONE
                     },
-                    onDragCancel = { dragMode = DragMode.NONE }
+                    onDragCancel = {
+                        hudLabel = null
+                        hudPreviewChannel = null
+                        dragMode = DragMode.NONE
+                    }
                 )
             }
     ) {
@@ -352,7 +376,7 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        if (playerState.isBuffering && playerState.errorText == null) {
+        if (playerState.isBuffering && playerState.errorText == null && channelSwipeToast == null && hudPreviewChannel == null) {
             CircularProgressIndicator(
                 color = AccentCyan,
                 strokeWidth = 3.dp,
@@ -393,6 +417,7 @@ fun PlayerScreen(
             hudLabel = hudLabel,
             hudIcon = hudIcon,
             hudProgress = hudProgress,
+            hudPreviewChannel = hudPreviewChannel,
             channelSwipeToast = channelSwipeToast,
             isInPipMode = isInPipMode
         )

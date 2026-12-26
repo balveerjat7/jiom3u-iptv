@@ -171,6 +171,8 @@ class MainActivity : ComponentActivity() {
                 val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
                 val updateDownloadState by viewModel.updateDownloadState.collectAsState()
                 val updateStatusText by viewModel.updateStatusText.collectAsState()
+                val deadCheckState by viewModel.deadCheckState.collectAsState()
+                val showDeadCheckDialog by viewModel.showDeadCheckDialog.collectAsState()
                 var canInstallPackages by remember { mutableStateOf(viewModel.updateManager.canInstallPackages()) }
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
@@ -457,6 +459,8 @@ class MainActivity : ComponentActivity() {
                                     onRefreshPlaylist = { viewModel.refreshPlaylist(it) },
                                     onTogglePlaylistEnabled = { pl, en -> viewModel.togglePlaylistEnabled(pl, en) },
                                     onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                                    onCheckAllDead = { viewModel.checkAllFreeDeadChannels() },
+                                    onCheckPlaylistDead = { viewModel.checkDeadChannelsForPlaylist(it) },
                                     onNotify = { viewModel.emitMessage(it) }
                                 )
 
@@ -520,6 +524,15 @@ class MainActivity : ComponentActivity() {
                     SetPinDialog(
                         onDismiss = { showSetPinDialog = false },
                         onSavePin = { pin -> viewModel.setPin(pin) }
+                    )
+                }
+
+                if (showDeadCheckDialog) {
+                    com.jiom3u.app.ui.components.DeadChannelDialog(
+                        state = deadCheckState,
+                        onStop = { viewModel.cancelDeadCheck() },
+                        onHideSelected = { list -> viewModel.hideDeadChannels(list) },
+                        onDismiss = { viewModel.dismissDeadCheckDialog() }
                     )
                 }
 

@@ -94,6 +94,17 @@ fun HomeMiniPlayer(
     var showControls by remember { mutableStateOf(true) }
     var showAudioMenu by remember { mutableStateOf(false) }
     var dragDx by remember { mutableFloatStateOf(0f) }
+    var lastChannelId by remember { mutableStateOf(playback.channel.id) }
+    var switchBannerChannel by remember { mutableStateOf<com.jiom3u.app.model.Channel?>(null) }
+
+    LaunchedEffect(playback.channel.id) {
+        if (playback.channel.id != lastChannelId) {
+            lastChannelId = playback.channel.id
+            switchBannerChannel = playback.channel
+            delay(1450)
+            switchBannerChannel = null
+        }
+    }
 
     LaunchedEffect(showControls, showAudioMenu, playback.channel.id) {
         if (showControls && !showAudioMenu) {
@@ -150,7 +161,7 @@ fun HomeMiniPlayer(
             modifier = Modifier.fillMaxSize()
         )
 
-        if (playerState.isBuffering && playerState.errorText == null) {
+        if (playerState.isBuffering && playerState.errorText == null && switchBannerChannel == null) {
             CircularProgressIndicator(
                 color = AccentCyan,
                 strokeWidth = 2.5.dp,
@@ -172,6 +183,15 @@ fun HomeMiniPlayer(
                 Spacer(Modifier.width(6.dp))
                 Text("Retry stream", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
+        }
+
+        switchBannerChannel?.let { ch ->
+            ChannelSwitchBanner(
+                channel = ch,
+                directionLabel = "SWITCHING",
+                compact = true,
+                modifier = Modifier.align(Alignment.Center)
+            )
         }
 
         AnimatedVisibility(

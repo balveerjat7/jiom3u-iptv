@@ -576,6 +576,17 @@ class PlaylistRepository(
         refreshFlows()
     }
 
+    suspend fun hideChannels(channels: List<Channel>) = withContext(Dispatchers.IO) {
+        if (channels.isEmpty()) return@withContext
+        channels.forEach { ch ->
+            val edit = db.getEdit(ch.id)
+            if (!edit.isHidden) {
+                db.saveEdit(edit.copy(isHidden = true))
+            }
+        }
+        refreshFlows()
+    }
+
     suspend fun markPlayed(channel: Channel) = withContext(Dispatchers.IO) {
         val edit = db.getEdit(channel.id)
         db.saveEdit(edit.copy(lastPlayedAt = System.currentTimeMillis()))

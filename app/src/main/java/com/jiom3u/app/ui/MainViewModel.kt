@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jiom3u.app.JioM3UApp
+import com.jiom3u.app.data.DeadChannelChecker
+import com.jiom3u.app.data.DeadChannelResult
 import com.jiom3u.app.model.AppSettings
 import com.jiom3u.app.model.Channel
 import com.jiom3u.app.model.EpgProgram
@@ -12,6 +14,8 @@ import com.jiom3u.app.model.JioTvQuality
 import com.jiom3u.app.model.JioTvServerStatus
 import com.jiom3u.app.model.Playlist
 import com.jiom3u.app.model.ServerRunState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,12 +35,31 @@ data class ActivePlayback(
     val catchupTitle: String? = null
 )
 
+data class DeadCheckUiState(
+    val scopeLabel: String = "",
+    val total: Int = 0,
+    val checked: Int = 0,
+    val aliveCount: Int = 0,
+    val skippedCount: Int = 0,
+    val deadResults: List<DeadChannelResult> = emptyList(),
+    val isRunning: Boolean = false
+)
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as JioM3UApp
     val settingsStore = app.settingsStore
     val repository = app.repository
     val serverManager = app.jioTvServerManager
     private val jioApi = app.jioTvApiClient
+    private val deadChannelChecker = DeadChannelChecker(app.httpClient)
+
+    private val _deadCheckState = MutableStateFlow(DeadCheckUiState())
+    val deadCheckState: StateFlow<DeadCheckUiState> = _deadCheckState.asStateFlow()
+
+    private val _showDeadCheckDialog = MutableStateFlow(false)
+    val showDeadCheckDialog: StateFlow<Boolean> = _showDeadCheckDialog.asStateFlow()
+
+    private var deadCheckJob: Job? = null
 
     val settings: StateFlow<AppSettings> = settingsStore.settings
     val serverStatus: StateFlow<JioTvServerStatus> = serverManager.status
@@ -688,6 +711,85 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.setChannelHidden(channel, false)
             emitMessage("${channel.name} restored")
         }
+    }
+
+    fun checkAllFreeDeadChannels() {
+        val enabledFreeIds = playlists.value
+            .filter { it.enabled && it.type != com.jiom3u.app.model.PlaylistType.JIOTV_GO }
+            .map { it.id }
+            .toSet()
+        val targets = allChannels.value.filter {
+            !it.isJioChannel && !it.isHidden && it.playlistId in enabledFreeIds
+        }
+        startDeadCheck("All Free IPTV (${targets.size} channels)", targets)
+    }
+
+    fun checkDeadChannelsForPlaylist(playlist: Playlist) {
+        if (playlist.type == com.jiom3u.app.model.PlaylistType.JIOTV_GO) return
+        val targets = allChannels.value.filter {
+            !it.isJioChannel && !it.isHidden && it.playlistId == playlist.id
+        }
+        startDeadCheck("${playlist.name} (${targets.size} channels)", targets)
+    }
+
+    private fun startDeadCheck(scopeLabel: String, targets: List<Channel>) {
+        deadCheckJob?.cancel()
+        _deadCheckState.value = DeadCheckUiState(
+            scopeLabel = scopeLabel,
+            total = targets.size,
+            checked = 0,
+            aliveCount = 0,
+            skippedCount = 0,
+            deadResults = emptyList(),
+            isRunning = targets.isNotEmpty()
+        )
+        _showDeadCheckDialog.value = true
+        if (targets.isEmpty()) return
+
+        deadCheckJob = viewModelScope.launch {
+            try {
+                deadChannelChecker.checkChannels(targets) { p ->
+                    _deadCheckState.value = DeadCheckUiState(
+                        scopeLabel = scopeLabel,
+                        total = p.total,
+                        checked = p.checked,
+                        aliveCount = p.aliveCount,
+                        skippedCount = p.skippedCount,
+                        deadResults = p.deadResults,
+                        isRunning = p.isRunning
+                    )
+                }
+            } catch (_: CancellationException) {
+                _deadCheckState.value = _deadCheckState.value.copy(isRunning = false)
+            }
+        }
+    }
+
+    fun cancelDeadCheck() {
+        deadCheckJob?.cancel()
+        deadCheckJob = null
+        _deadCheckState.value = _deadCheckState.value.copy(isRunning = false)
+    }
+
+    fun hideDeadChannels(channels: List<Channel>) {
+        if (channels.isEmpty()) return
+        cancelDeadCheck()
+        viewModelScope.launch {
+            repository.hideChannels(channels)
+            val hiddenIds = channels.map { it.id }.toSet()
+            _deadCheckState.value = _deadCheckState.value.copy(
+                deadResults = _deadCheckState.value.deadResults.filterNot { it.channel.id in hiddenIds }
+            )
+            emitMessage("Hidden ${channels.size} dead channel(s)")
+            if (_deadCheckState.value.deadResults.isEmpty()) {
+                _showDeadCheckDialog.value = false
+            }
+        }
+    }
+
+    fun dismissDeadCheckDialog() {
+        cancelDeadCheck()
+        _showDeadCheckDialog.value = false
     }
 
     fun resetAllEdits() {

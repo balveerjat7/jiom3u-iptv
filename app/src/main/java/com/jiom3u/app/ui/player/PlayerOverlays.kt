@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,14 +81,90 @@ import java.text.SimpleDateFormat
 import java.util.Date
 
 @Composable
+internal fun ChannelSwitchBanner(
+    channel: Channel,
+    directionLabel: String? = null,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val logoSize = if (compact) 46.dp else 64.dp
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(if (compact) 16.dp else 20.dp))
+            .background(Color.Black.copy(alpha = 0.84f))
+            .border(1.dp, AccentCyan.copy(alpha = 0.6f), RoundedCornerShape(if (compact) 16.dp else 20.dp))
+            .padding(
+                horizontal = if (compact) 16.dp else 24.dp,
+                vertical = if (compact) 12.dp else 16.dp
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
+    ) {
+        if (!directionLabel.isNullOrBlank()) {
+            Text(
+                directionLabel,
+                color = AccentCyan,
+                fontSize = if (compact) 9.5.sp else 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(logoSize)
+                .clip(RoundedCornerShape(if (compact) 12.dp else 14.dp))
+                .background(Color.White.copy(alpha = 0.14f))
+                .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(if (compact) 12.dp else 14.dp))
+                .padding(if (compact) 5.dp else 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (channel.logoUrl.isNotBlank()) {
+                AsyncImage(
+                    model = channel.logoUrl,
+                    contentDescription = channel.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    Icons.Default.LiveTv,
+                    contentDescription = null,
+                    tint = AccentCyan,
+                    modifier = Modifier.size(if (compact) 26.dp else 34.dp)
+                )
+            }
+        }
+        Text(
+            channel.name,
+            color = Color.White,
+            fontSize = if (compact) 12.5.sp else 15.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
 internal fun BoxScope.PlayerGestureHud(
     hudLabel: String?,
     hudIcon: String,
     hudProgress: Float,
-    channelSwipeToast: String?,
+    hudPreviewChannel: Channel?,
+    channelSwipeToast: Channel?,
     isInPipMode: Boolean
 ) {
-    if (hudLabel != null && !isInPipMode) {
+    if (isInPipMode) return
+
+    if (hudIcon == "channel" && hudPreviewChannel != null && hudLabel != null) {
+        ChannelSwitchBanner(
+            channel = hudPreviewChannel,
+            directionLabel = hudLabel,
+            compact = false,
+            modifier = Modifier.align(Alignment.Center)
+        )
+    } else if (hudLabel != null) {
         Row(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -96,44 +174,33 @@ internal fun BoxScope.PlayerGestureHud(
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (hudIcon == "channel") {
-                Text(hudLabel, color = AccentCyan, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            } else {
-                Icon(
-                    when {
-                        hudIcon == "brightness" -> Icons.Default.Brightness6
-                        hudProgress <= 0.01f -> Icons.AutoMirrored.Filled.VolumeOff
-                        else -> Icons.AutoMirrored.Filled.VolumeUp
-                    },
-                    contentDescription = null,
-                    tint = AccentCyan,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                LinearProgressIndicator(
-                    progress = { hudProgress },
-                    modifier = Modifier.width(110.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
-                    color = AccentCyan,
-                    trackColor = Color.White.copy(alpha = 0.25f)
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(hudLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            }
+            Icon(
+                when {
+                    hudIcon == "brightness" -> Icons.Default.Brightness6
+                    hudProgress <= 0.01f -> Icons.AutoMirrored.Filled.VolumeOff
+                    else -> Icons.AutoMirrored.Filled.VolumeUp
+                },
+                contentDescription = null,
+                tint = AccentCyan,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            LinearProgressIndicator(
+                progress = { hudProgress },
+                modifier = Modifier.width(110.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
+                color = AccentCyan,
+                trackColor = Color.White.copy(alpha = 0.25f)
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(hudLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
-    }
-
-    if (channelSwipeToast != null && hudLabel == null && !isInPipMode) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 24.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color.Black.copy(alpha = 0.75f))
-                .border(1.dp, AccentCyan.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-        ) {
-            Text(channelSwipeToast, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-        }
+    } else if (channelSwipeToast != null) {
+        ChannelSwitchBanner(
+            channel = channelSwipeToast,
+            directionLabel = "NOW PLAYING",
+            compact = false,
+            modifier = Modifier.align(Alignment.Center)
+        )
     }
 }
 
