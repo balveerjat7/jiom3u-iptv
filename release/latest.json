@@ -1,8 +1,8 @@
 {
-  "versionName": "1.13.0",
-  "versionCode": 17,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/raw/main/release/JioM3U-IPTV-v1.13.0.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.13.0",
-  "sizeBytes": 29824102,
-  "notes": "- Fullscreen player top bar cleaned: removed Schedule and Previous Channel buttons\n- Mini-player upgraded with Audio Track selector dropdown and PiP button\n- Picture-in-Picture window now shows clean video-only playback with Prev/Next channel controls & auto-PiP when leaving the app\n- Guide program titles now display cleanly on up to 2 full lines with wider timeline spacing\n- Added docked mini-player at the top of the Guide tab so channels selected in Guide play right there"
+  "versionName": "1.14.0",
+  "versionCode": 18,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/raw/main/release/JioM3U-IPTV-v1.14.0.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.14.0",
+  "sizeBytes": 29826406,
+  "notes": "- Fixed Guide LIVE NOW ruler overlap (skips ticks within 22 min of now)\n- Resolved overlapping EPG programs across sources/keys and clamped card end times so text never bleeds into the next show\n- Added adaptive layout for narrow live Guide cards so titles no longer wrap letter-by-letter\n- Compact time range labels (e.g. 6:00–6:30 pm) with wider 264.dp/hr Guide timeline\n- Added middle Play/Pause RemoteAction button between Prev and Next in Picture-in-Picture\n- Closing/dismissing the PiP window now immediately stops playback and releases audio"
 }

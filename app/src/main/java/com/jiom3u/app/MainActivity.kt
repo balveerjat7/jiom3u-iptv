@@ -13,6 +13,8 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Rational
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -86,20 +88,27 @@ import com.jiom3u.app.ui.theme.TextMuted
 class MainActivity : ComponentActivity() {
     companion object {
         private const val ACTION_PIP_PREV = "com.jiom3u.app.PIP_PREV"
+        private const val ACTION_PIP_PLAY_PAUSE = "com.jiom3u.app.PIP_PLAY_PAUSE"
         private const val ACTION_PIP_NEXT = "com.jiom3u.app.PIP_NEXT"
         private const val REQ_PIP_PREV = 1001
+        private const val REQ_PIP_PLAY_PAUSE = 1003
         private const val REQ_PIP_NEXT = 1002
     }
 
     private val viewModel: MainViewModel by viewModels()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var isInPipModeState = mutableStateOf(false)
+    private var wasInPipMode = false
     private var isPlayerPlayingForPip = false
+    private var activePlayerStateRef: SharedPlayerState? = null
+    private var pipDismissRunnable: Runnable? = null
     private var pipReceiverRegistered = false
 
     private val pipActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 ACTION_PIP_PREV -> viewModel.playAdjacentChannel(-1)
+                ACTION_PIP_PLAY_PAUSE -> activePlayerStateRef?.togglePlayPause()
                 ACTION_PIP_NEXT -> viewModel.playAdjacentChannel(+1)
             }
         }
@@ -114,6 +123,7 @@ class MainActivity : ComponentActivity() {
 
         val pipFilter = IntentFilter().apply {
             addAction(ACTION_PIP_PREV)
+            addAction(ACTION_PIP_PLAY_PAUSE)
             addAction(ACTION_PIP_NEXT)
         }
         ContextCompat.registerReceiver(this, pipActionReceiver, pipFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -191,13 +201,27 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // Keep PiP auto-enter params synced with playback state on Android 8+/12+
+                DisposableEffect(sharedPlayerState) {
+                    activePlayerStateRef = sharedPlayerState
+                    onDispose {
+                        if (activePlayerStateRef === sharedPlayerState) {
+                            activePlayerStateRef = null
+                        }
+                    }
+                }
+
+                // Keep PiP auto-enter & Play/Pause action icon synced with playback state on Android 8+/12+
                 val pipPlaying = activePlayback != null && sharedPlayerState?.isPlaying == true
                 LaunchedEffect(activePlayback?.channel?.id, pipPlaying) {
                     isPlayerPlayingForPip = pipPlaying
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         runCatching {
-                            setPictureInPictureParams(buildPipParams(autoEnter = pipPlaying && !isLocked && !showSetupWizard))
+                            setPictureInPictureParams(
+                                buildPipParams(
+                                    autoEnter = pipPlaying && !isLocked && !showSetupWizard,
+                                    isPlaying = pipPlaying
+                                )
+                            )
                         }
                     }
                 }
@@ -510,13 +534,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun buildPipParams(autoEnter: Boolean): PictureInPictureParams {
+    private fun buildPipParams(autoEnter: Boolean, isPlaying: Boolean): PictureInPictureParams {
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(16, 9))
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val prevIntent = Intent(ACTION_PIP_PREV).setPackage(packageName)
+        val playPauseIntent = Intent(ACTION_PIP_PLAY_PAUSE).setPackage(packageName)
         val nextIntent = Intent(ACTION_PIP_NEXT).setPackage(packageName)
         val prevPending = PendingIntent.getBroadcast(this, REQ_PIP_PREV, prevIntent, flags)
+        val playPausePending = PendingIntent.getBroadcast(this, REQ_PIP_PLAY_PAUSE, playPauseIntent, flags)
         val nextPending = PendingIntent.getBroadcast(this, REQ_PIP_NEXT, nextIntent, flags)
         val prevAction = RemoteAction(
             android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_previous),
@@ -524,13 +550,22 @@ class MainActivity : ComponentActivity() {
             "Previous channel",
             prevPending
         )
+        val playPauseAction = RemoteAction(
+            android.graphics.drawable.Icon.createWithResource(
+                this,
+                if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            ),
+            if (isPlaying) "Pause" else "Play",
+            if (isPlaying) "Pause playback" else "Resume playback",
+            playPausePending
+        )
         val nextAction = RemoteAction(
             android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_next),
             "Next",
             "Next channel",
             nextPending
         )
-        builder.setActions(listOf(prevAction, nextAction))
+        builder.setActions(listOf(prevAction, playPauseAction, nextAction))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(autoEnter)
         }
@@ -539,8 +574,21 @@ class MainActivity : ComponentActivity() {
 
     private fun enterPlayerPip() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && viewModel.activePlayback.value != null) {
-            runCatching { enterPictureInPictureMode(buildPipParams(autoEnter = isPlayerPlayingForPip)) }
+            runCatching {
+                enterPictureInPictureMode(
+                    buildPipParams(
+                        autoEnter = isPlayerPlayingForPip,
+                        isPlaying = isPlayerPlayingForPip
+                    )
+                )
+            }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        pipDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+        pipDismissRunnable = null
     }
 
     override fun onUserLeaveHint() {
@@ -560,10 +608,29 @@ class MainActivity : ComponentActivity() {
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pipDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+        pipDismissRunnable = null
+        val exitedPip = wasInPipMode && !isInPictureInPictureMode
+        wasInPipMode = isInPictureInPictureMode
         isInPipModeState.value = isInPictureInPictureMode
+
+        if (exitedPip) {
+            // When user expands PiP back to the app, lifecycle quickly moves to STARTED/RESUMED.
+            // When user closes/cuts PiP (X or swipe away), Activity remains stopped (CREATED), so stop playback.
+            val runnable = Runnable {
+                if (!isInPipModeState.value && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    viewModel.closePlayer()
+                }
+            }
+            pipDismissRunnable = runnable
+            mainHandler.postDelayed(runnable, 300L)
+        }
     }
 
     override fun onDestroy() {
+        pipDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+        pipDismissRunnable = null
+        activePlayerStateRef = null
         if (pipReceiverRegistered) {
             runCatching { unregisterReceiver(pipActionReceiver) }
             pipReceiverRegistered = false

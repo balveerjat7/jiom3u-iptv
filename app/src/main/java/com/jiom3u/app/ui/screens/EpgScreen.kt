@@ -80,11 +80,29 @@ import java.util.Date
 import java.util.Locale
 
 private const val HORIZON_HOURS = 36
-private const val DP_PER_MINUTE = 4.0f // 240.dp per hour
+private const val DP_PER_MINUTE = 4.4f // 264.dp per hour (132.dp per 30m slot)
 private val CHANNEL_COL_WIDTH = 110.dp
 private val ROW_HEIGHT = 84.dp
 private val HEADER_HEIGHT = 38.dp
 private val JUMP_HOURS = listOf(0, 6, 12, 18, 24, 36)
+
+private fun formatCompactTime(ms: Long, includePeriod: Boolean): String {
+    val pattern = if (includePeriod) "h:mm a" else "h:mm"
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms)).lowercase(Locale.getDefault())
+}
+
+private fun formatCompactRange(startMs: Long, endMs: Long, currentDayOfYear: Int, dayFmt: SimpleDateFormat): String {
+    val startCal = Calendar.getInstance().apply { timeInMillis = startMs }
+    val endCal = Calendar.getInstance().apply { timeInMillis = endMs }
+    val samePeriod = startCal.get(Calendar.AM_PM) == endCal.get(Calendar.AM_PM)
+    val startStr = formatCompactTime(startMs, includePeriod = !samePeriod)
+    val endStr = formatCompactTime(endMs, includePeriod = true)
+    return if (startCal.get(Calendar.DAY_OF_YEAR) != currentDayOfYear) {
+        "${dayFmt.format(Date(startMs))} $startStr–$endStr"
+    } else {
+        "$startStr–$endStr"
+    }
+}
 
 @Composable
 fun EpgScreen(
@@ -123,9 +141,9 @@ fun EpgScreen(
     val density = LocalDensity.current
     val pxPerHour = with(density) { (60f * DP_PER_MINUTE).dp.toPx() }
 
-    val timeFmt = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
+    val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val dayFmt = remember { SimpleDateFormat("EEE", Locale.getDefault()) }
-    val fullDayFmt = remember { SimpleDateFormat("EEE, hh:mm a", Locale.getDefault()) }
+    val fullDayFmt = remember { SimpleDateFormat("EEE, h:mm a", Locale.getDefault()) }
 
     var selectedProgramPair by remember { mutableStateOf<Pair<Channel, EpgProgram>?>(null) }
     var categoryMenuOpen by remember { mutableStateOf(false) }
@@ -136,6 +154,7 @@ fun EpgScreen(
     }
 
     // Build 30-minute ruler ticks starting strictly from NOW onwards across full 36h
+    // Skip any tick < 22 minutes after NOW so "LIVE NOW" never collides with the first timestamp
     val ticks = remember(nowMs) {
         val list = mutableListOf<Triple<Long, String, Boolean>>()
         list.add(Triple(nowMs, "LIVE NOW", true))
@@ -148,14 +167,16 @@ fun EpgScreen(
 
         while (cal.timeInMillis <= timelineEndMs) {
             val t = cal.timeInMillis
-            val isMidnight = cal.get(Calendar.HOUR_OF_DAY) == 0 && cal.get(Calendar.MINUTE) == 0
-            val isNextDay = cal.get(Calendar.DAY_OF_YEAR) != currentDayOfYear
-            val label = when {
-                isMidnight && isNextDay -> "${dayFmt.format(Date(t))} 12 AM"
-                isNextDay -> "${dayFmt.format(Date(t))} ${timeFmt.format(Date(t))}"
-                else -> timeFmt.format(Date(t))
+            if (t - nowMs >= 22 * 60_000L) {
+                val isMidnight = cal.get(Calendar.HOUR_OF_DAY) == 0 && cal.get(Calendar.MINUTE) == 0
+                val isNextDay = cal.get(Calendar.DAY_OF_YEAR) != currentDayOfYear
+                val label = when {
+                    isMidnight && isNextDay -> "${dayFmt.format(Date(t))} 12 AM"
+                    isNextDay -> "${dayFmt.format(Date(t))} ${timeFmt.format(Date(t))}"
+                    else -> timeFmt.format(Date(t))
+                }
+                list.add(Triple(t, label, isMidnight && isNextDay))
             }
-            list.add(Triple(t, label, isMidnight && isNextDay))
             cal.add(Calendar.MINUTE, 30)
         }
         list
@@ -560,25 +581,25 @@ fun EpgScreen(
                                         )
                                     }
                                 } else {
-                                    programs.forEach { prog ->
-                                        if (prog.endMs <= nowMs || prog.startMs >= timelineEndMs) return@forEach
+                                    programs.forEachIndexed { idx, prog ->
+                                        if (prog.endMs <= nowMs || prog.startMs >= timelineEndMs) return@forEachIndexed
                                         val visStart = maxOf(prog.startMs, nowMs)
-                                        val visEnd = minOf(prog.endMs, timelineEndMs)
-                                        val durationMins = ((visEnd - visStart) / 60_000f).coerceAtLeast(10f)
+                                        val nextStart = programs.getOrNull(idx + 1)?.startMs ?: timelineEndMs
+                                        val visEnd = minOf(prog.endMs, nextStart, timelineEndMs)
+                                        if (visEnd <= visStart) return@forEachIndexed
+                                        val durationMins = (visEnd - visStart) / 60_000f
                                         val startOffsetDp = (((visStart - nowMs) / 60_000f) * DP_PER_MINUTE).dp
-                                        val widthDp = (durationMins * DP_PER_MINUTE).dp
+                                        val cardWidthDp = (durationMins * DP_PER_MINUTE).dp - 3.dp
+                                        if (cardWidthDp < 12.dp) return@forEachIndexed
                                         val isLive = prog.isLiveAt(nowMs)
-                                        val progDay = Calendar.getInstance().apply { timeInMillis = prog.startMs }.get(Calendar.DAY_OF_YEAR)
-                                        val timeLabel = if (progDay != currentDayOfYear) {
-                                            "${dayFmt.format(Date(prog.startMs))} ${timeFmt.format(Date(prog.startMs))}–${timeFmt.format(Date(prog.endMs))}"
-                                        } else {
-                                            "${timeFmt.format(Date(prog.startMs))}–${timeFmt.format(Date(prog.endMs))}"
-                                        }
+                                        val isUltraNarrow = cardWidthDp < 58.dp
+                                        val isNarrow = cardWidthDp < 92.dp
+                                        val timeLabel = formatCompactRange(prog.startMs, prog.endMs, currentDayOfYear, dayFmt)
 
                                         Column(
                                             modifier = Modifier
                                                 .offset(x = startOffsetDp)
-                                                .width(widthDp - 3.dp)
+                                                .width(cardWidthDp)
                                                 .fillMaxHeight()
                                                 .padding(vertical = 4.dp)
                                                 .clip(RoundedCornerShape(8.dp))
@@ -591,50 +612,114 @@ fun EpgScreen(
                                                     shape = RoundedCornerShape(8.dp)
                                                 )
                                                 .clickable { selectedProgramPair = ch to prog }
-                                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                                            verticalArrangement = Arrangement.SpaceBetween
+                                                .padding(
+                                                    horizontal = if (isUltraNarrow) 3.dp else 6.dp,
+                                                    vertical = 5.dp
+                                                ),
+                                            horizontalAlignment = if (isUltraNarrow) Alignment.CenterHorizontally else Alignment.Start,
+                                            verticalArrangement = if (isUltraNarrow) Arrangement.Center else Arrangement.SpaceBetween
                                         ) {
-                                            Text(
-                                                prog.title,
-                                                color = TextPrimary,
-                                                fontSize = 11.5.sp,
-                                                lineHeight = 13.5.sp,
-                                                fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                            Column(modifier = Modifier.fillMaxWidth()) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                ) {
-                                                    if (isLive) {
+                                            if (isUltraNarrow) {
+                                                // Avoid letter-by-letter vertical wrapping on shows with only a few mins left
+                                                if (isLive) {
+                                                    if (cardWidthDp >= 34.dp) {
                                                         Box(
                                                             modifier = Modifier
                                                                 .clip(RoundedCornerShape(3.dp))
                                                                 .background(AccentLive)
-                                                                .padding(horizontal = 3.5.dp, vertical = 0.5.dp)
+                                                                .padding(horizontal = 3.dp, vertical = 1.dp)
                                                         ) {
-                                                            Text("LIVE", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                                                            Text("LIVE", color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                                         }
+                                                    } else {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(7.dp)
+                                                                .clip(RoundedCornerShape(4.dp))
+                                                                .background(AccentLive)
+                                                        )
                                                     }
+                                                } else {
                                                     Text(
-                                                        timeLabel,
-                                                        color = if (isLive) AccentCyan else TextSecondary,
-                                                        fontSize = 9.5.sp,
+                                                        "•",
+                                                        color = TextMuted,
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            } else if (isNarrow) {
+                                                Text(
+                                                    prog.title,
+                                                    color = TextPrimary,
+                                                    fontSize = 11.sp,
+                                                    lineHeight = 13.sp,
+                                                    fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                if (isLive) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(3.dp))
+                                                            .background(AccentLive)
+                                                            .padding(horizontal = 3.5.dp, vertical = 0.5.dp)
+                                                    ) {
+                                                        Text("LIVE", color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                                    }
+                                                } else {
+                                                    Text(
+                                                        formatCompactTime(prog.startMs, includePeriod = true),
+                                                        color = TextSecondary,
+                                                        fontSize = 9.sp,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
-                                                if (isLive) {
-                                                    Spacer(Modifier.height(2.5.dp))
-                                                    LinearProgressIndicator(
-                                                        progress = { prog.progressAt(nowMs) },
-                                                        modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),
-                                                        color = AccentCyan,
-                                                        trackColor = BgCard
-                                                    )
+                                            } else {
+                                                Text(
+                                                    prog.title,
+                                                    color = TextPrimary,
+                                                    fontSize = 11.5.sp,
+                                                    lineHeight = 13.5.sp,
+                                                    fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                Column(modifier = Modifier.fillMaxWidth()) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        if (isLive) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .clip(RoundedCornerShape(3.dp))
+                                                                    .background(AccentLive)
+                                                                    .padding(horizontal = 3.5.dp, vertical = 0.5.dp)
+                                                            ) {
+                                                                Text("LIVE", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                                            }
+                                                        }
+                                                        Text(
+                                                            timeLabel,
+                                                            color = if (isLive) AccentCyan else TextSecondary,
+                                                            fontSize = 9.5.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    if (isLive) {
+                                                        Spacer(Modifier.height(2.5.dp))
+                                                        LinearProgressIndicator(
+                                                            progress = { prog.progressAt(nowMs) },
+                                                            modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),
+                                                            color = AccentCyan,
+                                                            trackColor = BgCard
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }

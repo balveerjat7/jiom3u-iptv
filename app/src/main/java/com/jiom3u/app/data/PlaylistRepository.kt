@@ -487,24 +487,32 @@ class PlaylistRepository(
         map: Map<String, List<EpgProgram>> = _upcomingEpg.value,
         nowMs: Long = System.currentTimeMillis()
     ): List<EpgProgram> {
-        val byStart = LinkedHashMap<Long, EpgProgram>()
+        val accepted = mutableListOf<EpgProgram>()
         val keys = buildList {
             if (channel.isJioChannel) {
-                // Add live-prefetched key first so it takes precedence on startMs collisions
+                // Add live-prefetched key first so it takes precedence on overlaps
                 add("jio:${channel.jioChannelId}")
                 add(channel.jioChannelId)
             }
             if (channel.tvgId.isNotBlank()) add(channel.tvgId)
             add(channel.name)
         }
+        val minOverlapMs = 2 * 60_000L
         for (k in keys) {
-            map[k]?.forEach { prog ->
-                if (prog.endMs > nowMs && !byStart.containsKey(prog.startMs)) {
-                    byStart[prog.startMs] = prog
+            val list = map[k]?.filter { it.endMs > nowMs }?.sortedBy { it.startMs } ?: continue
+            for (prog in list) {
+                if (prog.endMs <= prog.startMs) continue
+                val overlapsExisting = accepted.any { existing ->
+                    val overlapStart = maxOf(existing.startMs, prog.startMs)
+                    val overlapEnd = minOf(existing.endMs, prog.endMs)
+                    (overlapEnd - overlapStart) > minOverlapMs
+                }
+                if (!overlapsExisting) {
+                    accepted.add(prog)
                 }
             }
         }
-        return byStart.values.sortedBy { it.startMs }
+        return accepted.sortedBy { it.startMs }
     }
 
     fun getCachedScheduleFor(channel: Channel, fromMs: Long, toMs: Long): List<EpgProgram> {
