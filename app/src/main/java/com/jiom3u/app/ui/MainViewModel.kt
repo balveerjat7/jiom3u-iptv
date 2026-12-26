@@ -435,18 +435,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun loadDefaultFreePlaylists(silent: Boolean = false) {
         viewModelScope.launch {
             _isLoadingFreeChannels.value = true
-            val defaults = com.jiom3u.app.model.BUILTIN_FREE_PRESETS.filter { it.autoLoadOnFirstLaunch }
-            var total = 0
-            defaults.forEach { preset ->
-                val res = repository.addOrSyncPresetPlaylist(preset)
-                res.onSuccess { count -> total += count }
-                    .onFailure {
-                        if (!silent) emitMessage("Failed to load ${preset.name}: ${it.message}")
-                    }
-            }
-            if (total > 0) {
+            val res = repository.fetchQuickFreeIndiaTv()
+            res.onSuccess { count ->
                 settingsStore.update { it.copy(freeDefaultsBootstrapped = true) }
-                if (!silent) emitMessage("Loaded $total free live channels (no login needed)")
+                if (!silent) emitMessage("Fetched $count verified free channels online")
+            }.onFailure {
+                if (!silent) emitMessage("Could not fetch Free TV: ${it.message}")
             }
             _isLoadingFreeChannels.value = false
         }
@@ -461,13 +455,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _showSetupWizard.value = false
     }
 
-    suspend fun addFreePresetSuspend(preset: com.jiom3u.app.model.FreePlaylistPreset): Result<Int> {
-        val res = repository.addOrSyncPresetPlaylist(preset)
+    suspend fun fetchOnlineFreeCatalog(): Result<List<com.jiom3u.app.model.OnlineIptvList>> =
+        repository.fetchOnlineFreeCatalog()
+
+    suspend fun addOnlineFreeListSuspend(item: com.jiom3u.app.model.OnlineIptvList): Result<Int> {
+        val res = repository.addOrSyncOnlineList(item)
         res.onSuccess { count ->
-            if (preset.autoLoadOnFirstLaunch) {
-                settingsStore.update { it.copy(freeDefaultsBootstrapped = true) }
-            }
-            emitMessage("${preset.name} ready ($count channels)")
+            settingsStore.update { it.copy(freeDefaultsBootstrapped = true) }
+            emitMessage("${item.name} ready ($count channels)")
+        }.onFailure {
+            emitMessage("Failed to fetch ${item.name}: ${it.message}")
+        }
+        return res
+    }
+
+    suspend fun fetchQuickFreeIndiaTvSuspend(): Result<Int> {
+        val res = repository.fetchQuickFreeIndiaTv()
+        res.onSuccess { count ->
+            settingsStore.update { it.copy(freeDefaultsBootstrapped = true) }
+            emitMessage("Fetched $count verified India TV channels")
         }
         return res
     }
@@ -497,17 +503,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val res = repository.addXtreamPlaylist(name, host, user, pass)
         res.onSuccess { count -> emitMessage("Xtream connected ($count channels)") }
         return res
-    }
-
-    fun addFreePreset(preset: com.jiom3u.app.model.FreePlaylistPreset) {
-        viewModelScope.launch {
-            _isBusy.value = true
-            val res = addFreePresetSuspend(preset)
-            _isBusy.value = false
-            res.onFailure {
-                emitMessage("Failed to load ${preset.name}: ${it.message}")
-            }
-        }
     }
 
     fun addM3uUrl(name: String, url: String, epgUrl: String) {
@@ -556,9 +551,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deletePlaylist(playlist: Playlist) {
         viewModelScope.launch {
-            if (com.jiom3u.app.model.BUILTIN_FREE_PRESETS.any { it.id == playlist.id && it.autoLoadOnFirstLaunch }) {
-                settingsStore.update { it.copy(freeDefaultsBootstrapped = true) }
-            }
             repository.deletePlaylist(playlist.id)
             emitMessage("Removed ${playlist.name}")
         }

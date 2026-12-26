@@ -57,13 +57,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jiom3u.app.model.BUILTIN_FREE_PRESETS
-import com.jiom3u.app.model.FreePlaylistPreset
 import com.jiom3u.app.model.JioTvServerStatus
+import com.jiom3u.app.model.OnlineIptvList
 import com.jiom3u.app.model.Playlist
 import com.jiom3u.app.model.ServerRunState
 import com.jiom3u.app.ui.components.AddM3uUrlDialog
 import com.jiom3u.app.ui.components.AddXtreamDialog
+import com.jiom3u.app.ui.components.OnlineFreeTvBrowserDialog
 import com.jiom3u.app.ui.theme.AccentAmber
 import com.jiom3u.app.ui.theme.AccentCyan
 import com.jiom3u.app.ui.theme.AccentGreen
@@ -86,7 +86,9 @@ fun SetupScreen(
     totalChannels: Int,
     serverStatus: JioTvServerStatus,
     snackbarHostState: SnackbarHostState,
-    onLoadFreePreset: suspend (FreePlaylistPreset) -> Result<Int>,
+    onQuickFetchIndiaTv: suspend () -> Result<Int>,
+    onFetchOnlineCatalog: suspend () -> Result<List<OnlineIptvList>>,
+    onAddOnlineList: suspend (OnlineIptvList) -> Result<Int>,
     onStartJioServer: () -> Unit,
     onOpenJioLogin: () -> Unit,
     onSyncJioChannels: suspend () -> Result<Int>,
@@ -98,20 +100,19 @@ fun SetupScreen(
     val scope = rememberCoroutineScope()
     var showAddM3u by remember { mutableStateOf(false) }
     var showAddXtream by remember { mutableStateOf(false) }
+    var showFreeBrowser by remember { mutableStateOf(false) }
     var loadingKey by remember { mutableStateOf<String?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    val quickPresets = remember {
-        BUILTIN_FREE_PRESETS.filter {
-            it.id in setOf("free_iptv_india", "free_iptv_hindi", "free_iptv_global")
-        }
+    val existingIds = remember(playlists) { playlists.filter { it.channelCount > 0 }.map { it.id }.toSet() }
+    val freeCount = remember(playlists) {
+        playlists.filter { it.id.startsWith("fc_") }.sumOf { it.channelCount }
     }
-    val addedIds = remember(playlists) { playlists.filter { it.channelCount > 0 }.map { it.id }.toSet() }
     val jioCount = remember(playlists) {
         playlists.firstOrNull { it.id == "builtin_jiotv_go" }?.channelCount ?: 0
     }
     val m3uCount = remember(playlists) {
-        playlists.filter { it.id != "builtin_jiotv_go" && it.id !in quickPresets.map { p -> p.id } && it.type.name == "M3U_URL" }
+        playlists.filter { it.id != "builtin_jiotv_go" && !it.id.startsWith("fc_") && it.type.name == "M3U_URL" }
             .sumOf { it.channelCount }
     }
     val fileCount = remember(playlists) {
@@ -216,7 +217,7 @@ fun SetupScreen(
                         }
                     }
                     Text(
-                        "You can load fresh Free Live TV directly from the internet (no login needed), or connect JioTV, M3U URL, Local File, or Xtream Codes.",
+                        "No playlists are preloaded. Fetch verified Free Live TV live from free-codecs.com/app/iptv-finder/, or connect JioTV, M3U URL, Local File, or Xtream Codes.",
                         color = TextSecondary,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp
@@ -243,12 +244,9 @@ fun SetupScreen(
                 }
             }
 
-            // 1. Load Free Live TV (No Login, Live Internet Fetch with Auto-Fallback Mirrors)
+            // 1. Live Internet Fetch for Free Live TV (free-codecs IPTV Finder + iptv-org fallback)
             item {
-                val indiaPreset = quickPresets.firstOrNull { it.id == "free_iptv_india" } ?: BUILTIN_FREE_PRESETS.first()
-                val indiaAdded = indiaPreset.id in addedIds
-                val indiaCount = playlists.firstOrNull { it.id == indiaPreset.id }?.channelCount ?: 0
-
+                val hasFree = freeCount > 0
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -256,7 +254,7 @@ fun SetupScreen(
                         .background(Brush.linearGradient(listOf(BgCard, BgElevated)))
                         .border(
                             width = 1.5.dp,
-                            color = if (indiaAdded) AccentGreen else AccentGreen.copy(alpha = 0.5f),
+                            color = if (hasFree) AccentGreen else AccentGreen.copy(alpha = 0.5f),
                             shape = RoundedCornerShape(18.dp)
                         )
                         .padding(14.dp),
@@ -275,88 +273,65 @@ fun SetupScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Free Live TV", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
-                                MiniBadge("NO LOGIN", AccentGreen)
+                                Text("Fetch Free Live TV", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
+                                MiniBadge("ONLINE", AccentGreen)
                             }
                             Text(
-                                if (indiaAdded) "$indiaCount fresh channels ready • auto-fallback active"
-                                else "Fetches live public channels from internet (auto-switches mirror if a link is down)",
+                                if (hasFree) "$freeCount verified live channels fetched from internet"
+                                else "Fetches live verified lists from free-codecs.com/app/iptv-finder/ (no login)",
                                 color = TextSecondary,
                                 fontSize = 11.5.sp
                             )
                         }
-                        if (indiaAdded) {
+                        if (hasFree) {
                             Icon(Icons.Default.CheckCircle, contentDescription = "Added", tint = AccentGreen, modifier = Modifier.size(22.dp))
                         }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        quickPresets.forEach { preset ->
-                            val isLoadingThis = loadingKey == preset.id
-                            val isDone = preset.id in addedIds
-                            val chipLabel = when (preset.id) {
-                                "free_iptv_india" -> "India"
-                                "free_iptv_hindi" -> "Hindi"
-                                else -> "Global"
-                            }
-                            if (preset.id == "free_iptv_india") {
-                                Button(
-                                    enabled = loadingKey == null,
-                                    onClick = {
-                                        scope.launch {
-                                            loadingKey = preset.id
-                                            errorText = null
-                                            onLoadFreePreset(preset)
-                                                .onFailure { errorText = "Free TV fetch failed: ${it.message}" }
-                                            loadingKey = null
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    modifier = Modifier.weight(1.3f).height(40.dp)
-                                ) {
-                                    if (isLoadingThis) {
-                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = OnAccent)
-                                    } else {
-                                        Text(
-                                            if (isDone) "Refresh India" else "Load India TV",
-                                            color = Color(0xFF041A0B),
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp,
-                                            maxLines = 1
-                                        )
-                                    }
+                        Button(
+                            enabled = loadingKey == null,
+                            onClick = {
+                                scope.launch {
+                                    loadingKey = "free_india"
+                                    errorText = null
+                                    onQuickFetchIndiaTv()
+                                        .onFailure { errorText = "Free TV fetch failed: ${it.message}" }
+                                    loadingKey = null
                                 }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1.25f).height(40.dp)
+                        ) {
+                            if (loadingKey == "free_india") {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = OnAccent)
                             } else {
-                                OutlinedButton(
-                                    enabled = loadingKey == null,
-                                    onClick = {
-                                        scope.launch {
-                                            loadingKey = preset.id
-                                            errorText = null
-                                            onLoadFreePreset(preset)
-                                                .onFailure { errorText = "$chipLabel fetch failed: ${it.message}" }
-                                            loadingKey = null
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                    modifier = Modifier.weight(1f).height(40.dp)
-                                ) {
-                                    if (isLoadingThis) {
-                                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = AccentGreen)
-                                    } else {
-                                        Text(
-                                            if (isDone) "✓ $chipLabel" else "+ $chipLabel",
-                                            color = if (isDone) AccentGreen else TextPrimary,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
+                                Text(
+                                    if ("fc_country_in" in existingIds) "Refresh India TV" else "Fetch India TV",
+                                    color = Color(0xFF041A0B),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
                             }
+                        }
+
+                        OutlinedButton(
+                            enabled = loadingKey == null,
+                            onClick = { showFreeBrowser = true },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f).height(40.dp)
+                        ) {
+                            Text(
+                                "Browse Finder",
+                                color = TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -467,6 +442,15 @@ fun SetupScreen(
                 )
             }
         }
+    }
+
+    if (showFreeBrowser) {
+        OnlineFreeTvBrowserDialog(
+            existingPlaylistIds = existingIds,
+            onDismiss = { showFreeBrowser = false },
+            onFetchCatalog = onFetchOnlineCatalog,
+            onAddOnlineList = onAddOnlineList
+        )
     }
 
     if (showAddM3u) {

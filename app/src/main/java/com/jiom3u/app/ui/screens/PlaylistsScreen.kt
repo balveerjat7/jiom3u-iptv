@@ -62,14 +62,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
-import com.jiom3u.app.model.BUILTIN_FREE_PRESETS
-import com.jiom3u.app.model.FreePlaylistPreset
+import com.jiom3u.app.data.FreeIptvCatalogClient
 import com.jiom3u.app.model.JioTvServerStatus
+import com.jiom3u.app.model.OnlineIptvList
 import com.jiom3u.app.model.Playlist
 import com.jiom3u.app.model.PlaylistType
 import com.jiom3u.app.model.ServerRunState
 import com.jiom3u.app.ui.components.AddM3uUrlDialog
 import com.jiom3u.app.ui.components.AddXtreamDialog
+import com.jiom3u.app.ui.components.OnlineFreeTvBrowserDialog
 import com.jiom3u.app.ui.components.ServerLogsDialog
 import com.jiom3u.app.ui.theme.AccentAmber
 import com.jiom3u.app.ui.theme.AccentCyan
@@ -94,7 +95,8 @@ fun PlaylistsScreen(
     onOpenJioLogin: () -> Unit,
     onLogoutJio: () -> Unit,
     onSyncJioChannels: () -> Unit,
-    onAddFreePreset: (FreePlaylistPreset) -> Unit,
+    onFetchOnlineCatalog: suspend () -> Result<List<OnlineIptvList>>,
+    onAddOnlineList: suspend (OnlineIptvList) -> Result<Int>,
     onAddM3uUrl: (String, String, String) -> Unit,
     onImportM3uFile: (String, Uri) -> Unit,
     onAddXtream: (String, String, String, String) -> Unit,
@@ -107,6 +109,7 @@ fun PlaylistsScreen(
     val uriHandler = LocalUriHandler.current
     var showAddM3u by remember { mutableStateOf(false) }
     var showAddXtream by remember { mutableStateOf(false) }
+    var showFreeBrowser by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -294,79 +297,58 @@ fun PlaylistsScreen(
             }
         }
 
-        // Curated Free Public TV Servers (No Login Required)
+        // Online Free TV Fetcher Card (No hardcoded M3U playlists — fetched live from internet)
         item {
-            Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Default.Public, contentDescription = null, tint = AccentGreen, modifier = Modifier.size(18.dp))
-                    Text(
-                        "Free Public TV Servers (No Login)",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Text(
-                    "Powered by iptv-org & Free-TV • Same free catalog as free-codecs IPTV Finder ↗",
-                    color = AccentCyan.copy(alpha = 0.85f),
-                    fontSize = 11.sp,
-                    modifier = Modifier.clickable {
-                        runCatching { uriHandler.openUri("https://www.free-codecs.com/app/iptv-finder/playlist/") }
-                    }
-                )
-            }
-        }
-
-        items(BUILTIN_FREE_PRESETS, key = { "preset_${it.id}" }) { preset ->
-            val isAdded = preset.id in existingIds
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(BgCard)
-                    .border(
-                        width = 1.dp,
-                        color = if (isAdded) AccentGreen.copy(alpha = 0.4f) else BorderSubtle,
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Brush.linearGradient(listOf(BgCard, BgElevated)))
+                    .border(1.dp, AccentGreen.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .clickable { showFreeBrowser = true }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(AccentGreen.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Public, contentDescription = null, tint = AccentGreen, modifier = Modifier.size(21.dp))
+                }
+                Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            preset.name,
+                            "Fetch Free TV Online",
                             color = TextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
                         )
-                        MiniBadge(preset.badge, AccentGreen)
+                        MiniBadge("LIVE", AccentGreen)
                     }
                     Spacer(Modifier.height(2.dp))
-                    Text(preset.description, color = TextMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "Browse verified lists from free-codecs.com/app/iptv-finder/ ↗",
+                        color = AccentCyan.copy(alpha = 0.9f),
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable {
+                            runCatching { uriHandler.openUri(FreeIptvCatalogClient.FREE_CODECS_FINDER_PAGE) }
+                        }
+                    )
                 }
                 Spacer(Modifier.width(8.dp))
-                if (isAdded) {
-                    OutlinedButton(
-                        onClick = { onAddFreePreset(preset) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = AccentGreen, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(3.dp))
-                        Text("Sync", fontSize = 11.sp, color = AccentGreen)
-                    }
-                } else {
-                    Button(
-                        onClick = { onAddFreePreset(preset) },
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Text("Add", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = BgDeep)
-                    }
+                Button(
+                    onClick = { showFreeBrowser = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Text("Browse", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF041A0B))
                 }
             }
         }
@@ -412,6 +394,15 @@ fun PlaylistsScreen(
                 }
             }
         }
+    }
+
+    if (showFreeBrowser) {
+        OnlineFreeTvBrowserDialog(
+            existingPlaylistIds = existingIds,
+            onDismiss = { showFreeBrowser = false },
+            onFetchCatalog = onFetchOnlineCatalog,
+            onAddOnlineList = onAddOnlineList
+        )
     }
 
     if (showAddM3u) {
