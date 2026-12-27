@@ -1,6 +1,12 @@
-# JioM3U IPTV
+<p align="center">
+  <img src="docs/logo.png" width="112" alt="JioM3U IPTV Logo" />
+</p>
 
-**JioM3U IPTV** is a fast, modern Android IPTV player built with **Kotlin, Jetpack Compose, Material 3, and AndroidX Media3 (ExoPlayer)**. It combines an optional built-in **[JioTV Go](https://github.com/jiotv-go/jiotv_go)** (`v3.22.0`) local server with full M3U, Xtream Codes, and XMLTV EPG support in one clean app.
+<h1 align="center">JioM3U IPTV</h1>
+
+<p align="center">
+  <strong>JioM3U IPTV</strong> is a fast, modern Android IPTV player built with <strong>Kotlin, Jetpack Compose, Material 3, and AndroidX Media3 (ExoPlayer)</strong>. It combines an optional built-in <strong><a href="https://github.com/jiotv-go/jiotv_go">JioTV Go</a></strong> (<code>v3.22.0</code>) local server with full M3U, Xtream Codes, and XMLTV EPG support in one clean app.
+</p>
 
 > **Disclaimer:** JioM3U IPTV is **NOT** an official Jio or JioTV app. It is not affiliated with, endorsed by, or sponsored by Reliance Jio Infocomm Limited or any broadcaster. The app does not host or distribute any TV streams; it only plays content provided by the user's own account, playlists, or third-party public directories.
 
@@ -8,13 +14,41 @@
 
 ## Screenshots
 
+### Live TV & 36-Hour TV Guide
 <p align="center">
-  <img src="docs/screenshots/live-tv.png" width="240" alt="Live TV Home Screen" />
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/player-drawer.png" width="460" alt="Fullscreen Player with Channel Drawer" />
+  <img src="docs/screenshots/live-tv.png" width="200" alt="Live TV Channel List" />
+  &nbsp;
+  <img src="docs/screenshots/live-tv-miniplayer.png" width="200" alt="Live TV with Docked Mini-Player" />
+  &nbsp;
+  <img src="docs/screenshots/epg-guide.png" width="200" alt="36-Hour Live TV Guide" />
+  &nbsp;
+  <img src="docs/screenshots/epg-guide-miniplayer.png" width="200" alt="36-Hour TV Guide with Mini-Player" />
+</p>
+<p align="center">
+  <sub>Live TV list &bull; Live TV with mini-player &bull; 36h TV Guide &bull; Guide with mini-player (PiP &amp; Audio-Only)</sub>
 </p>
 
-*(Left: Live TV with Now/Next EPG, Material You theme, and clear logos. Right: Fullscreen player with swipeable category channel drawer.)*
+### Sources, Settings & First-Launch Setup
+<p align="center">
+  <img src="docs/screenshots/sources.png" width="210" alt="Sources and Playlists" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/settings.png" width="210" alt="Settings and Material You Themes" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/setup-wizard.png" width="210" alt="First-Launch Setup Wizard" />
+</p>
+<p align="center">
+  <sub>Sources &amp; JioTV Go server &bull; Settings &amp; Material You themes &bull; First-launch setup tips</sub>
+</p>
+
+### Fullscreen Player
+<p align="center">
+  <img src="docs/screenshots/player-fullscreen.png" width="420" alt="Fullscreen Landscape Player" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/player-drawer.png" width="420" alt="Fullscreen Player with Channel Drawer" />
+</p>
+<p align="center">
+  <sub>Fullscreen player (Audio-Only, Audio track, Quality, Aspect &amp; PiP) &bull; Swipeable category channel drawer</sub>
+</p>
 
 ---
 
