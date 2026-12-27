@@ -179,3 +179,8 @@ data class OnlineIptvList(
     val checkedAt: Long = 0L,
     val sourceLabel: String = "free-codecs verified"
 )
+
+object AppLinks {
+    const val TELEGRAM_SUPPORT_URL = "https://t.me/jiom3u_iptv"
+    const val GITHUB_REPO_URL = "https://github.com/balveerjat7/jiom3u-iptv"
+}

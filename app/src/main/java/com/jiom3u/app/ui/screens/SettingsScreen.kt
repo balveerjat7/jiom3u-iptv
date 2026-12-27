@@ -27,9 +27,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.jiom3u.app.BuildConfig
 import com.jiom3u.app.data.AppLogger
 import com.jiom3u.app.data.UpdateInfo
+import com.jiom3u.app.model.AppLinks
 import com.jiom3u.app.model.AppSettings
 import com.jiom3u.app.model.AppThemeMode
 import com.jiom3u.app.model.AspectRatioMode
@@ -117,6 +122,7 @@ fun SettingsScreen(
     var copiedFeedback by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
     val systemDark = isSystemInDarkTheme()
     val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -704,6 +710,65 @@ fun SettingsScreen(
                             Text("Clear", fontSize = 12.sp, color = AccentLive)
                         }
                     }
+                }
+            }
+        }
+
+        // Support & Community Links
+        item {
+            SectionCard("Support & Community") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BgElevated.copy(alpha = 0.72f))
+                        .border(1.dp, AccentCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .clickable { runCatching { uriHandler.openUri(AppLinks.TELEGRAM_SUPPORT_URL) } }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(AccentCyan.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(17.dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Telegram Support Group", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("t.me/jiom3u_iptv • Help, feedback & updates", color = TextMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(Icons.Default.OpenInNew, contentDescription = "Open Telegram", tint = AccentCyan, modifier = Modifier.size(16.dp))
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BgElevated.copy(alpha = 0.72f))
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                        .clickable { runCatching { uriHandler.openUri(AppLinks.GITHUB_REPO_URL) } }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(TextSecondary.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Code, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("GitHub Repository", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("github.com/balveerjat7/jiom3u-iptv", color = TextMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(Icons.Default.OpenInNew, contentDescription = "Open GitHub", tint = TextSecondary, modifier = Modifier.size(16.dp))
                 }
             }
         }

@@ -28,8 +28,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
@@ -69,10 +71,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jiom3u.app.model.AppLinks
 import com.jiom3u.app.model.FreeTvSource
 import com.jiom3u.app.model.JioTvServerStatus
 import com.jiom3u.app.model.OnlineIptvList
@@ -116,6 +120,7 @@ fun SetupScreen(
     onFinishSetup: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
     var step by remember { mutableIntStateOf(0) } // 0 = Free TV, 1 = Login/Playlists, 2 = Quick Tips
     var showAddM3u by remember { mutableStateOf(false) }
     var showAddXtream by remember { mutableStateOf(false) }
@@ -640,6 +645,48 @@ fun SetupScreen(
                                 title = "PIN Lock, Auto-Resume & Updates",
                                 text = "Set a 4-digit App PIN, auto-play your last channel on launch, share Diagnostics logs, and update right in-app."
                             )
+                        }
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(BgCard)
+                                    .border(1.dp, AccentCyan.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Support & Community", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                    Text("Need help, updates, or want to report a bug? Join us:", color = TextSecondary, fontSize = 11.5.sp)
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = { runCatching { uriHandler.openUri(AppLinks.TELEGRAM_SUPPORT_URL) } },
+                                        colors = ButtonDefaults.buttonColors(containerColor = AccentCyan),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                        shape = RoundedCornerShape(11.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = OnAccent, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Telegram", color = OnAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { runCatching { uriHandler.openUri(AppLinks.GITHUB_REPO_URL) } },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                        shape = RoundedCornerShape(11.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.Code, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("GitHub", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
