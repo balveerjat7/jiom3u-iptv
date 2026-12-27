@@ -89,7 +89,10 @@ fun PlayerScreen(
     nextProgram: EpgProgram?,
     nowPlayingLookup: (Channel) -> EpgProgram?,
     nextPlayingLookup: (Channel) -> EpgProgram?,
+    upcomingEpg: Map<String, List<EpgProgram>> = emptyMap(),
+    upcomingLookup: (Channel, Map<String, List<EpgProgram>>, Long) -> List<EpgProgram> = { _, _, _ -> emptyList() },
     onPrefetchEpg: (Channel) -> Unit,
+    onPrefetchExtendedEpg: (Channel) -> Unit = onPrefetchEpg,
     onLoadSchedule: suspend (Channel, Int) -> List<EpgProgram>,
     onPlayCatchup: (Channel, EpgProgram) -> Unit,
     onEditChannel: (Channel) -> Unit,
@@ -115,6 +118,28 @@ fun PlayerScreen(
     var showResolutionMenu by remember { mutableStateOf(false) }
     var showAudioMenu by remember { mutableStateOf(false) }
     var aspectRatio by remember { mutableStateOf(defaultAspectRatio) }
+
+    // 3-second bottom info banner triggered whenever channel or catch-up program changes
+    var showInfoBanner by remember { mutableStateOf(false) }
+    var seenChannelKey by remember { mutableStateOf("${playback.channel.id}:${playback.catchupTitle.orEmpty()}") }
+    LaunchedEffect(playback.channel.id, playback.catchupTitle) {
+        val key = "${playback.channel.id}:${playback.catchupTitle.orEmpty()}"
+        if (key != seenChannelKey) {
+            seenChannelKey = key
+            showInfoBanner = true
+            delay(3000L)
+            showInfoBanner = false
+        }
+    }
+
+    // Keep seekbar position updated smoothly while controls are visible
+    LaunchedEffect(showControls, playback.channel.id, playback.overrideUrl) {
+        if (!showControls) return@LaunchedEffect
+        while (true) {
+            playerState.refreshPlaybackPosition()
+            delay(500L)
+        }
+    }
 
     // Swipe HUD state
     var hudLabel by remember { mutableStateOf<String?>(null) }
@@ -476,6 +501,19 @@ fun PlayerScreen(
             onEnterPip = onEnterPip
         )
 
+        ChannelInfoBanner(
+            visible = showInfoBanner && !showControls && !isInPipMode && !showChannelDrawer,
+            channel = channel,
+            channelNumber = remember(channel.id, channels) {
+                val idx = channels.indexOfFirst { it.id == channel.id }
+                if (idx >= 0) idx + 1 else 0
+            },
+            playback = playback,
+            currentProgram = currentProgram,
+            nextProgram = nextProgram,
+            timeFmt = timeFmt
+        )
+
         if (showChannelDrawer && !isInPipMode) {
             CategoryChannelSwitcherDrawer(
                 channels = drawerChannels.ifEmpty { channels },
@@ -485,11 +523,18 @@ fun PlayerScreen(
                 timeFmt = timeFmt,
                 nowPlayingLookup = nowPlayingLookup,
                 nextPlayingLookup = nextPlayingLookup,
+                upcomingEpg = upcomingEpg,
+                upcomingLookup = upcomingLookup,
                 onPrefetchEpg = onPrefetchEpg,
+                onPrefetchExtendedEpg = onPrefetchExtendedEpg,
                 onDismiss = { showChannelDrawer = false },
                 onSelectChannel = { ch ->
                     showChannelDrawer = false
                     onSelectChannel(ch)
+                },
+                onPlayCatchup = { ch, prog ->
+                    showChannelDrawer = false
+                    onPlayCatchup(ch, prog)
                 }
             )
         }

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.HighQuality
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
@@ -56,13 +58,21 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -500,48 +510,136 @@ internal fun PlayerControlsOverlay(
                         .padding(start = 14.dp, end = 14.dp, top = 24.dp, bottom = 12.dp)
                         .align(Alignment.BottomCenter)
                 ) {
-                    if (currentProgram != null && playback.catchupTitle == null) {
+                    val activePosterUrl = playback.catchupPosterUrl?.takeIf { it.isNotBlank() }
+                        ?: currentProgram?.posterUrl?.takeIf { it.isNotBlank() }
+                    val activeTitle = playback.catchupTitle ?: currentProgram?.title
+
+                    // Sharp rectangular program poster + Now/Next info
+                    if (activeTitle != null || activePosterUrl != null) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                "Now: ${currentProgram.title}",
-                                color = Color.White,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "${timeFmt.format(Date(currentProgram.startMs))}–${timeFmt.format(Date(currentProgram.endMs))}",
-                                color = AccentCyan,
-                                fontSize = 10.5.sp
-                            )
+                            if (activePosterUrl != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(92.dp)
+                                        .height(52.dp)
+                                        .clip(RectangleShape)
+                                        .background(Color.Black.copy(alpha = 0.6f))
+                                        .border(0.7.dp, Color.White.copy(alpha = 0.25f), RectangleShape)
+                                ) {
+                                    AsyncImage(
+                                        model = activePosterUrl,
+                                        contentDescription = activeTitle,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        if (playback.catchupTitle != null) {
+                                            "Catch-up: ${playback.catchupTitle}"
+                                        } else {
+                                            "Now: ${currentProgram?.title.orEmpty()}"
+                                        },
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (currentProgram != null && playback.catchupTitle == null) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            "${timeFmt.format(Date(currentProgram.startMs))}–${timeFmt.format(Date(currentProgram.endMs))}",
+                                            color = AccentCyan,
+                                            fontSize = 10.5.sp
+                                        )
+                                    }
+                                }
+                                if (currentProgram != null && playback.catchupTitle == null && !playerState.isSeekable) {
+                                    LinearProgressIndicator(
+                                        progress = { currentProgram.progressAt(System.currentTimeMillis()) },
+                                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                                        color = AccentCyan,
+                                        trackColor = Color.White.copy(alpha = 0.25f),
+                                        gapSize = 0.dp,
+                                        drawStopIndicator = {}
+                                    )
+                                }
+                                if (nextProgram != null && playback.catchupTitle == null) {
+                                    Text(
+                                        "Next (${timeFmt.format(Date(nextProgram.startMs))}): ${nextProgram.title}",
+                                        color = Color.White.copy(alpha = 0.82f),
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
-                        Spacer(Modifier.height(3.dp))
-                        LinearProgressIndicator(
-                            progress = { currentProgram.progressAt(System.currentTimeMillis()) },
-                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
-                            color = AccentCyan,
-                            trackColor = Color.White.copy(alpha = 0.25f),
-                            gapSize = 0.dp,
-                            drawStopIndicator = {}
-                        )
-                        if (nextProgram != null) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "Next (${timeFmt.format(Date(nextProgram.startMs))}): ${nextProgram.title}",
-                                color = Color.White.copy(alpha = 0.82f),
-                                fontSize = 10.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Spacer(Modifier.height(5.dp))
+                    }
+
+                    // Interactive video seekbar when stream is seekable (Catch-up / VOD / DVR live)
+                    if (playerState.isSeekable && playerState.durationMs > 0L) {
+                        var isDragging by remember { mutableStateOf(false) }
+                        var dragFrac by remember { mutableFloatStateOf(0f) }
+                        val dur = playerState.durationMs.toFloat().coerceAtLeast(1f)
+                        val liveFrac = (playerState.currentPositionMs.toFloat() / dur).coerceIn(0f, 1f)
+                        val shownFrac = if (isDragging) dragFrac else liveFrac
+                        val shownPosMs = (shownFrac * dur).toLong()
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            IconButton(
+                                onClick = { playerState.seekBy(-10_000L) },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(Icons.Default.Replay10, contentDescription = "Back 10s", tint = Color.White, modifier = Modifier.size(19.dp))
+                            }
+                            Text(formatPlaybackMs(shownPosMs), color = AccentCyan, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                            Slider(
+                                value = shownFrac,
+                                onValueChange = {
+                                    isDragging = true
+                                    dragFrac = it
+                                },
+                                onValueChangeFinished = {
+                                    playerState.seekTo((dragFrac * dur).toLong())
+                                    isDragging = false
+                                },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = AccentCyan,
+                                    activeTrackColor = AccentCyan,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                                ),
+                                modifier = Modifier.weight(1f).height(28.dp)
                             )
+                            Text(formatPlaybackMs(playerState.durationMs), color = Color.White.copy(alpha = 0.8f), fontSize = 10.5.sp)
+                            IconButton(
+                                onClick = { playerState.seekBy(+10_000L) },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(19.dp))
+                            }
                         }
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(2.dp))
                     }
 
                     Row(
@@ -758,5 +856,175 @@ internal fun PlayerControlsOverlay(
                 }
             }
         }
+    }
+}
+
+/**
+ * Compact 3-second bottom banner shown when switching channels.
+ * Displays a sharp rectangular program poster (no rounding), channel number, name, Now & Next.
+ */
+@Composable
+internal fun BoxScope.ChannelInfoBanner(
+    visible: Boolean,
+    channel: Channel,
+    channelNumber: Int,
+    playback: ActivePlayback,
+    currentProgram: EpgProgram?,
+    nextProgram: EpgProgram?,
+    timeFmt: SimpleDateFormat
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        val posterUrl = playback.catchupPosterUrl?.takeIf { it.isNotBlank() }
+            ?: currentProgram?.posterUrl?.takeIf { it.isNotBlank() }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black.copy(alpha = 0.88f))
+                .border(1.dp, AccentCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (posterUrl != null) {
+                Box(
+                    modifier = Modifier
+                        .width(88.dp)
+                        .height(50.dp)
+                        .clip(RectangleShape)
+                        .background(Color(0xFF14181F))
+                        .border(0.7.dp, Color.White.copy(alpha = 0.2f), RectangleShape)
+                ) {
+                    AsyncImage(
+                        model = posterUrl,
+                        contentDescription = playback.catchupTitle ?: currentProgram?.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            } else if (channel.logoUrl.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.White.copy(alpha = 0.1f))
+                        .padding(3.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AsyncImage(
+                        model = channel.logoUrl,
+                        contentDescription = channel.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (channelNumber > 0) {
+                        Text(
+                            "#$channelNumber",
+                            color = AccentCyan,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Text(
+                        channel.name,
+                        color = Color.White,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (playback.catchupTitle != null) {
+                        Text(
+                            "CATCH-UP",
+                            color = Color.Black,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(AccentCyan)
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                val nowTitle = playback.catchupTitle ?: currentProgram?.title
+                if (!nowTitle.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "Now: $nowTitle",
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (currentProgram != null && playback.catchupTitle == null) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "${timeFmt.format(Date(currentProgram.startMs))}–${timeFmt.format(Date(currentProgram.endMs))}",
+                                color = AccentCyan,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                }
+                if (currentProgram != null && playback.catchupTitle == null) {
+                    LinearProgressIndicator(
+                        progress = { currentProgram.progressAt(System.currentTimeMillis()) },
+                        modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),
+                        color = AccentCyan,
+                        trackColor = Color.White.copy(alpha = 0.22f),
+                        gapSize = 0.dp,
+                        drawStopIndicator = {}
+                    )
+                }
+                if (nextProgram != null && playback.catchupTitle == null) {
+                    Text(
+                        "Next (${timeFmt.format(Date(nextProgram.startMs))}): ${nextProgram.title}",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatPlaybackMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hrs = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    return if (hrs > 0L) {
+        String.format("%d:%02d:%02d", hrs, mins, secs)
+    } else {
+        String.format("%02d:%02d", mins, secs)
     }
 }

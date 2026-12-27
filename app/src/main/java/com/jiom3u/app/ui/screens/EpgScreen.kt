@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.PlayArrow
@@ -47,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -56,19 +58,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.jiom3u.app.data.ProgramReminderManager
 import com.jiom3u.app.model.Channel
+import com.jiom3u.app.model.EpgCatchupPolicy
 import com.jiom3u.app.model.EpgProgram
 import com.jiom3u.app.ui.theme.AccentAmber
 import com.jiom3u.app.ui.theme.AccentCyan
+import com.jiom3u.app.ui.theme.AccentGreen
 import com.jiom3u.app.ui.theme.AccentIndigo
 import com.jiom3u.app.ui.theme.AccentLive
 import com.jiom3u.app.ui.theme.BgCard
@@ -85,13 +93,18 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
+private const val LOOKBACK_HOURS = EpgCatchupPolicy.DEFAULT_LOOKBACK_HOURS
 private const val HORIZON_HOURS = 36
-private const val DP_PER_MINUTE = 4.4f // 264.dp per hour (132.dp per 30m slot)
-private val CHANNEL_COL_WIDTH = 118.dp
-private val ROW_HEIGHT = 88.dp
+private const val TOTAL_HOURS = LOOKBACK_HOURS + HORIZON_HOURS
+private const val DP_PER_MINUTE = 4.0f // 240.dp per hour (120.dp per 30m slot)
+private val LOGO_COL_WIDTH = 72.dp
+private val POSTER_COL_WIDTH = 56.dp
+private val CHANNEL_COL_WIDTH = LOGO_COL_WIDTH + POSTER_COL_WIDTH
+private val ROW_HEIGHT = 86.dp
 private val HEADER_HEIGHT = 38.dp
-private val JUMP_HOURS = listOf(0, 6, 12, 18, 24, 36)
+private val JUMP_OFFSETS = listOf(-24, -12, -6, 0, 6, 12, 18, 24, 36)
 
 private fun formatCompactTime(ms: Long, includePeriod: Boolean): String {
     val pattern = if (includePeriod) "h:mm a" else "h:mm"
@@ -126,6 +139,7 @@ fun EpgScreen(
     onPrefetchExtendedEpg: (Channel) -> Unit,
     onRefreshGuide: (List<Channel>) -> Unit,
     onPlayLive: (Channel) -> Unit,
+    onPlayCatchup: (Channel, EpgProgram) -> Unit = { ch, _ -> onPlayLive(ch) },
     activeChannelId: String? = null,
     reminders: List<com.jiom3u.app.model.ProgramReminder> = emptyList(),
     onSetReminder: (Channel, EpgProgram, Int) -> Unit = { _, _, _ -> },
@@ -133,7 +147,7 @@ fun EpgScreen(
     inlinePlayerSlot: (@Composable () -> Unit)? = null
 ) {
     val reminderById = remember(reminders) { reminders.associateBy { it.id } }
-    // Anchor timeline strictly at LIVE NOW (no past programs shown before Live)
+    // Keep live clock updated every minute so the red LIVE line advances automatically
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -142,16 +156,38 @@ fun EpgScreen(
         }
     }
 
+    val timelineStartMs = nowMs - LOOKBACK_HOURS * 3600_000L
     val timelineEndMs = nowMs + HORIZON_HOURS * 3600_000L
-    val totalMinutes = HORIZON_HOURS * 60f
+    val totalMinutes = TOTAL_HOURS * 60f
     val totalWidthDp: Dp = (totalMinutes * DP_PER_MINUTE).dp
+    val nowOffsetDp: Dp = (LOOKBACK_HOURS * 60f * DP_PER_MINUTE).dp
 
     // Single shared horizontal scroll state keeps ruler + ALL channel rows perfectly synced
     val timelineScroll = rememberScrollState()
     val jumpChipScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val pxPerHour = with(density) { (60f * DP_PER_MINUTE).dp.toPx() }
+    val pxPerMinute = with(density) { DP_PER_MINUTE.dp.toPx() }
+    val pxPerHour = pxPerMinute * 60f
+    val nowOffsetPx = with(density) { nowOffsetDp.toPx() }
+
+    // Scroll timeline strictly to LIVE NOW on first open
+    var didInitialScroll by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!didInitialScroll) {
+            timelineScroll.scrollTo(nowOffsetPx.toInt())
+            didInitialScroll = true
+        }
+    }
+
+    // Track focused visible time (bucketed to 5 min) so sticky posters update smoothly while swiping
+    val focusedTimeMs by remember(timelineStartMs, pxPerMinute) {
+        derivedStateOf {
+            val mins = if (pxPerMinute > 0f) timelineScroll.value / pxPerMinute else LOOKBACK_HOURS * 60f
+            val rawMs = timelineStartMs + (mins * 60_000f).toLong()
+            (rawMs / 300_000L) * 300_000L
+        }
+    }
 
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val dayFmt = remember { SimpleDateFormat("EEE", Locale.getDefault()) }
@@ -165,36 +201,37 @@ fun EpgScreen(
         Calendar.getInstance().apply { timeInMillis = nowMs }.get(Calendar.DAY_OF_YEAR)
     }
 
-    // Build 30-minute ruler ticks starting strictly from NOW onwards across full 36h
-    // Skip any tick < 22 minutes after NOW so "LIVE NOW" never collides with the first timestamp
+    // Build 30-minute ruler ticks across full -24h .. +36h window
     val ticks = remember(nowMs) {
         val list = mutableListOf<Triple<Long, String, Boolean>>()
-        list.add(Triple(nowMs, "LIVE NOW", true))
-        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val cal = Calendar.getInstance().apply { timeInMillis = timelineStartMs }
         val minute = cal.get(Calendar.MINUTE)
-        val addMins = if (minute < 30) 30 - minute else 60 - minute
+        val addMins = if (minute == 0) 0 else if (minute < 30) 30 - minute else 60 - minute
         cal.set(Calendar.SECOND, 0)
         cal.set(Calendar.MILLISECOND, 0)
         cal.add(Calendar.MINUTE, addMins)
 
         while (cal.timeInMillis <= timelineEndMs) {
             val t = cal.timeInMillis
-            if (t - nowMs >= 22 * 60_000L) {
+            if (abs(t - nowMs) >= 18 * 60_000L) {
                 val isMidnight = cal.get(Calendar.HOUR_OF_DAY) == 0 && cal.get(Calendar.MINUTE) == 0
-                val isNextDay = cal.get(Calendar.DAY_OF_YEAR) != currentDayOfYear
+                val isOtherDay = cal.get(Calendar.DAY_OF_YEAR) != currentDayOfYear
                 val label = when {
-                    isMidnight && isNextDay -> "${dayFmt.format(Date(t))} 12 AM"
-                    isNextDay -> "${dayFmt.format(Date(t))} ${timeFmt.format(Date(t))}"
+                    isMidnight -> "${dayFmt.format(Date(t))} 12 AM"
+                    isOtherDay -> "${dayFmt.format(Date(t))} ${timeFmt.format(Date(t))}"
                     else -> timeFmt.format(Date(t))
                 }
-                list.add(Triple(t, label, isMidnight && isNextDay))
+                list.add(Triple(t, label, isMidnight))
             }
             cal.add(Calendar.MINUTE, 30)
         }
         list
     }
 
-    val currentHourOffset = if (pxPerHour > 0f) (timelineScroll.value / pxPerHour).toInt() else 0
+    val currentHourOffset = if (pxPerHour > 0f) {
+        ((timelineScroll.value - nowOffsetPx) / pxPerHour).toInt()
+    } else 0
+    val isAwayFromLive = abs(timelineScroll.value - nowOffsetPx) > 120f
     val hasActiveFilter = selectedCategory != "All" || selectedLanguage != "All"
 
     Column(
@@ -213,9 +250,9 @@ fun EpgScreen(
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("Live TV Guide", style = MaterialTheme.typography.headlineSmall)
-                Text("Next ${HORIZON_HOURS}h • ${channels.size} channels • Channels pinned", style = MaterialTheme.typography.bodySmall)
+                Text("-${LOOKBACK_HOURS}h Catch-up • +${HORIZON_HOURS}h • ${channels.size} channels", style = MaterialTheme.typography.bodySmall)
             }
-            if (timelineScroll.value > 120) {
+            if (isAwayFromLive) {
                 Text(
                     "LIVE",
                     color = Color.White,
@@ -224,12 +261,12 @@ fun EpgScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
                         .background(AccentLive)
-                        .clickable { scope.launch { timelineScroll.animateScrollTo(0) } }
+                        .clickable { scope.launch { timelineScroll.animateScrollTo(nowOffsetPx.toInt().coerceIn(0, timelineScroll.maxValue)) } }
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
             IconButton(onClick = { onRefreshGuide(channels) }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh 36h Guide", tint = AccentCyan)
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh Guide", tint = AccentCyan)
             }
         }
 
@@ -377,7 +414,7 @@ fun EpgScreen(
             }
         }
 
-        // Quick 36h Time Jump Chips
+        // Quick -24h .. +36h Time Jump Chips
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -386,28 +423,34 @@ fun EpgScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            JUMP_HOURS.forEach { hr ->
+            JUMP_OFFSETS.forEach { hr ->
                 val isSelected = when (hr) {
-                    0 -> timelineScroll.value < (pxPerHour * 2f)
+                    0 -> abs(timelineScroll.value - nowOffsetPx) < (pxPerHour * 1.5f)
+                    -LOOKBACK_HOURS -> timelineScroll.value < (pxPerHour * 2f)
                     HORIZON_HOURS -> timelineScroll.maxValue > 0 && timelineScroll.value >= timelineScroll.maxValue - (pxPerHour * 2f)
                     else -> currentHourOffset in (hr - 2)..(hr + 2)
                 }
-                val label = if (hr == 0) "Now" else "+${hr}h"
+                val label = when {
+                    hr == 0 -> "NOW"
+                    hr < 0 -> "${hr}h"
+                    else -> "+${hr}h"
+                }
+                val chipAccent = if (hr == 0) AccentLive else AccentCyan
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (isSelected) AccentCyan.copy(alpha = 0.2f) else BgElevated)
+                        .background(if (isSelected) chipAccent.copy(alpha = 0.2f) else BgElevated)
                         .border(
                             width = 1.dp,
-                            color = if (isSelected) AccentCyan else BorderSubtle,
+                            color = if (isSelected) chipAccent else BorderSubtle,
                             shape = RoundedCornerShape(16.dp)
                         )
                         .clickable {
                             scope.launch {
-                                val targetPx = if (hr == HORIZON_HOURS) {
-                                    timelineScroll.maxValue
-                                } else {
-                                    (hr * pxPerHour).toInt().coerceIn(0, timelineScroll.maxValue)
+                                val targetPx = when (hr) {
+                                    -LOOKBACK_HOURS -> 0
+                                    HORIZON_HOURS -> timelineScroll.maxValue
+                                    else -> (nowOffsetPx + hr * pxPerHour).toInt().coerceIn(0, timelineScroll.maxValue)
                                 }
                                 timelineScroll.animateScrollTo(targetPx)
                             }
@@ -416,7 +459,7 @@ fun EpgScreen(
                 ) {
                     Text(
                         label,
-                        color = if (isSelected) AccentCyan else TextSecondary,
+                        color = if (isSelected) chipAccent else TextSecondary,
                         fontSize = 11.5.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     )
@@ -428,392 +471,477 @@ fun EpgScreen(
             LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth().height(2.dp),
                 color = AccentCyan,
-                trackColor = BgDeep
+                trackColor = BgDeep,
+                gapSize = 0.dp
             )
         } else {
             Spacer(Modifier.height(2.dp))
         }
 
-        // Sticky Header Row: "Channel" corner + synced horizontal Time Ruler
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(HEADER_HEIGHT)
-                .background(BgSurface)
+        // Wrapper Box hosts BOTH the Ruler + LazyColumn AND one unbroken top-to-bottom red LIVE line
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            modifier = Modifier.weight(1f).fillMaxWidth()
         ) {
-            Box(
-                modifier = Modifier
-                    .width(CHANNEL_COL_WIDTH)
-                    .fillMaxHeight()
-                    .background(BgSurface)
-                    .border(0.5.dp, BorderSubtle),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("CHANNELS", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
-            }
+            val viewportTimelineWidth = maxWidth - CHANNEL_COL_WIDTH
+            val liveLineOffsetDp = with(density) { (nowOffsetPx - timelineScroll.value).toDp() }
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .horizontalScroll(timelineScroll)
-            ) {
-                Box(modifier = Modifier.width(totalWidthDp).fillMaxHeight()) {
-                    ticks.forEachIndexed { idx, (tickMs, label, highlight) ->
-                        val offsetX = (((tickMs - nowMs) / 60_000f) * DP_PER_MINUTE).dp
-                        Row(
-                            modifier = Modifier
-                                .offset(x = offsetX)
-                                .fillMaxHeight()
-                                .padding(start = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(if (idx == 0 || highlight) 2.dp else 1.dp)
-                                    .fillMaxHeight(if (idx == 0 || highlight) 1f else 0.45f)
-                                    .background(
-                                        when {
-                                            idx == 0 -> AccentLive
-                                            highlight -> AccentCyan.copy(alpha = 0.8f)
-                                            else -> BorderSubtle
-                                        }
-                                    )
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                label,
-                                color = when {
-                                    idx == 0 -> AccentLive
-                                    highlight -> AccentCyan
-                                    else -> TextSecondary
-                                },
-                                fontSize = if (idx == 0 || highlight) 10.5.sp else 11.sp,
-                                fontWeight = if (idx == 0 || highlight) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        HorizontalDivider(color = BorderSubtle)
-
-        // Vertically scrolling channels with STICKY left logo/name column + SYNCED horizontal timeline
-        if (channels.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        if (hasActiveFilter) "No channels match this filter." else "No channels loaded yet.",
-                        color = TextMuted
-                    )
-                    if (hasActiveFilter) {
-                        TextButton(onClick = {
-                            onSelectCategory("All")
-                            onSelectLanguage("All")
-                        }) {
-                            Text("Reset Filters", color = AccentCyan, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = 12.dp)
-            ) {
-                items(channels.take(250), key = { "epg_grid_${it.id}" }) { ch ->
-                    // Keyed on upcomingEpg so the row recomposes immediately as offset 0/1/2 data arrives
-                    val programs = remember(ch.id, upcomingEpg, nowMs) {
-                        upcomingLookup(ch, upcomingEpg, nowMs)
-                    }
-                    val latestEndMs = programs.maxOfOrNull { it.endMs } ?: 0L
-                    val needsExtendedFetch = ch.isJioChannel && (programs.isEmpty() || latestEndMs < nowMs + 34L * 3600_000L)
-                    LaunchedEffect(ch.id, needsExtendedFetch) {
-                        if (needsExtendedFetch) {
-                            onPrefetchExtendedEpg(ch)
-                        }
-                    }
-
-                    val isChannelPlaying = ch.id == activeChannelId
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Sticky Header Row: "CHANNEL | SHOW" corner + synced horizontal Time Ruler
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(HEADER_HEIGHT)
+                        .background(BgSurface)
+                ) {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(ROW_HEIGHT)
-                            .background(if (isChannelPlaying) AccentCyan.copy(alpha = 0.08f) else BgDeep)
+                            .width(CHANNEL_COL_WIDTH)
+                            .fillMaxHeight()
+                            .background(BgSurface)
+                            .border(0.5.dp, BorderSubtle),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // STICKY Channel Logo + Name Column
-                        Box(
-                            modifier = Modifier
-                                .width(CHANNEL_COL_WIDTH)
-                                .fillMaxHeight()
-                                .background(if (isChannelPlaying) AccentCyan.copy(alpha = 0.22f) else BgCard)
-                                .border(
-                                    width = if (isChannelPlaying) 1.4.dp else 0.5.dp,
-                                    color = if (isChannelPlaying) AccentCyan else BorderSubtle
-                                )
-                                .clickable { onPlayLive(ch) }
-                        ) {
-                            if (isChannelPlaying) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterStart)
-                                        .width(4.dp)
-                                        .fillMaxHeight()
-                                        .background(AccentCyan)
-                                )
-                            }
-                            Column(
+                        Box(modifier = Modifier.width(LOGO_COL_WIDTH), contentAlignment = Alignment.Center) {
+                            Text("CHANNEL", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
+                        }
+                        Box(modifier = Modifier.width(POSTER_COL_WIDTH), contentAlignment = Alignment.Center) {
+                            Text("POSTER", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .horizontalScroll(timelineScroll)
+                    ) {
+                        Box(modifier = Modifier.width(totalWidthDp).fillMaxHeight()) {
+                            // Subtle tint behind past portion of ruler
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                ChannelLogoBox(ch, sizeDp = 46, isHighlighted = isChannelPlaying)
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    ch.name,
-                                    color = if (isChannelPlaying) AccentCyan else TextPrimary,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (isChannelPlaying) FontWeight.Bold else FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (isChannelPlaying) {
+                                    .width(nowOffsetDp)
+                                    .fillMaxHeight()
+                                    .background(Color.Black.copy(alpha = 0.28f))
+                            )
+                            ticks.forEach { (tickMs, label, highlight) ->
+                                val offsetX = (((tickMs - timelineStartMs) / 60_000f) * DP_PER_MINUTE).dp
+                                Row(
+                                    modifier = Modifier
+                                        .offset(x = offsetX)
+                                        .fillMaxHeight()
+                                        .padding(start = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(if (highlight) 2.dp else 1.dp)
+                                            .fillMaxHeight(if (highlight) 1f else 0.45f)
+                                            .background(if (highlight) AccentCyan.copy(alpha = 0.8f) else BorderSubtle)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
                                     Text(
-                                        "PLAYING",
-                                        color = AccentCyan,
-                                        fontSize = 7.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
+                                        label,
+                                        color = when {
+                                            tickMs < nowMs -> TextMuted
+                                            highlight -> AccentCyan
+                                            else -> TextSecondary
+                                        },
+                                        fontSize = if (highlight) 10.sp else 10.5.sp,
+                                        fontWeight = if (highlight) FontWeight.Bold else FontWeight.Medium,
                                         maxLines = 1
                                     )
                                 }
                             }
-                        }
-
-                        // Synced Horizontal Timeline starting strictly at LIVE NOW
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .horizontalScroll(timelineScroll)
-                                .border(0.5.dp, BorderSubtle.copy(alpha = 0.35f))
-                        ) {
+                            // "NOW" badge anchored directly on the red live line inside the ruler
                             Box(
                                 modifier = Modifier
-                                    .width(totalWidthDp)
-                                    .fillMaxHeight()
+                                    .offset(x = nowOffsetDp - 18.dp)
+                                    .align(Alignment.BottomStart)
+                                    .padding(bottom = 3.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(AccentLive)
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
                             ) {
-                                if (programs.isEmpty()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxHeight()
-                                            .padding(start = 12.dp),
-                                        contentAlignment = Alignment.CenterStart
-                                    ) {
-                                        Text(
-                                            if (ch.isJioChannel) "Loading 36h guide..." else "No guide data",
-                                            color = TextMuted,
-                                            fontSize = 11.sp
-                                        )
-                                    }
-                                } else {
-                                    programs.forEachIndexed { idx, prog ->
-                                        if (prog.endMs <= nowMs || prog.startMs >= timelineEndMs) return@forEachIndexed
-                                        val visStart = maxOf(prog.startMs, nowMs)
-                                        val nextStart = programs.getOrNull(idx + 1)?.startMs ?: timelineEndMs
-                                        val visEnd = minOf(prog.endMs, nextStart, timelineEndMs)
-                                        if (visEnd <= visStart) return@forEachIndexed
-                                        val durationMins = (visEnd - visStart) / 60_000f
-                                        val startOffsetDp = (((visStart - nowMs) / 60_000f) * DP_PER_MINUTE).dp
-                                        val cardWidthDp = (durationMins * DP_PER_MINUTE).dp - 3.dp
-                                        if (cardWidthDp < 12.dp) return@forEachIndexed
-                                        val isLive = prog.isLiveAt(nowMs)
-                                        val isUltraNarrow = cardWidthDp < 58.dp
-                                        val isNarrow = cardWidthDp < 92.dp
-                                        val timeLabel = formatCompactRange(prog.startMs, prog.endMs, currentDayOfYear, dayFmt)
-                                        val hasReminder = !isLive && reminderById.containsKey(
-                                            ProgramReminderManager.buildReminderId(ch.id, prog.startMs)
-                                        )
+                                Text("LIVE", color = Color.White, fontSize = 7.5.sp, lineHeight = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
 
+                HorizontalDivider(color = BorderSubtle)
+
+                // Vertically scrolling channels with STICKY Logo + Dynamic Sharp Poster + SYNCED horizontal timeline
+                if (channels.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                if (hasActiveFilter) "No channels match this filter." else "No channels loaded yet.",
+                                color = TextMuted
+                            )
+                            if (hasActiveFilter) {
+                                TextButton(onClick = {
+                                    onSelectCategory("All")
+                                    onSelectLanguage("All")
+                                }) {
+                                    Text("Reset Filters", color = AccentCyan, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(bottom = 12.dp)
+                    ) {
+                        items(channels.take(250), key = { "epg_grid_${it.id}" }) { ch ->
+                            val programs = remember(ch.id, upcomingEpg, nowMs) {
+                                upcomingLookup(ch, upcomingEpg, nowMs)
+                            }
+                            val latestEndMs = programs.maxOfOrNull { it.endMs } ?: 0L
+                            val earliestStartMs = programs.minOfOrNull { it.startMs } ?: Long.MAX_VALUE
+                            val needsExtendedFetch = ch.isJioChannel && (
+                                programs.isEmpty() ||
+                                    latestEndMs < nowMs + 34L * 3600_000L ||
+                                    earliestStartMs > nowMs - 12L * 3600_000L
+                                )
+                            LaunchedEffect(ch.id, needsExtendedFetch) {
+                                if (needsExtendedFetch) {
+                                    onPrefetchExtendedEpg(ch)
+                                }
+                            }
+
+                            // Dynamically pick the program visible right beside the poster column
+                            val focusedProgram = remember(programs, focusedTimeMs) {
+                                programs.firstOrNull { focusedTimeMs in it.startMs until it.endMs }
+                                    ?: programs.firstOrNull { it.endMs > focusedTimeMs }
+                                    ?: programs.lastOrNull()
+                            }
+
+                            val isChannelPlaying = ch.id == activeChannelId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(ROW_HEIGHT)
+                                    .background(if (isChannelPlaying) AccentCyan.copy(alpha = 0.08f) else BgDeep)
+                            ) {
+                                // STICKY Channel Logo + Name + Dynamic SHARP Rectangular Program Poster
+                                Row(
+                                    modifier = Modifier
+                                        .width(CHANNEL_COL_WIDTH)
+                                        .fillMaxHeight()
+                                        .background(if (isChannelPlaying) AccentCyan.copy(alpha = 0.22f) else BgCard)
+                                        .border(
+                                            width = if (isChannelPlaying) 1.4.dp else 0.5.dp,
+                                            color = if (isChannelPlaying) AccentCyan else BorderSubtle
+                                        )
+                                        .clickable { onPlayLive(ch) },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(modifier = Modifier.width(LOGO_COL_WIDTH).fillMaxHeight()) {
+                                        if (isChannelPlaying) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.CenterStart)
+                                                    .width(3.dp)
+                                                    .fillMaxHeight()
+                                                    .background(AccentCyan)
+                                            )
+                                        }
                                         Column(
                                             modifier = Modifier
-                                                .offset(x = startOffsetDp)
-                                                .width(cardWidthDp)
-                                                .fillMaxHeight()
-                                                .padding(vertical = 4.dp)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(
-                                                    when {
-                                                        isLive -> AccentCyan.copy(alpha = 0.17f)
-                                                        hasReminder -> AccentAmber.copy(alpha = 0.14f)
-                                                        else -> BgElevated.copy(alpha = 0.86f)
-                                                    }
-                                                )
-                                                .border(
-                                                    width = if (isLive || hasReminder) 1.2.dp else 0.7.dp,
-                                                    color = when {
-                                                        isLive -> AccentCyan
-                                                        hasReminder -> AccentAmber.copy(alpha = 0.85f)
-                                                        else -> BorderSubtle
-                                                    },
-                                                    shape = RoundedCornerShape(8.dp)
-                                                )
-                                                .clickable { selectedProgramPair = ch to prog }
-                                                .padding(
-                                                    horizontal = if (isUltraNarrow) 4.dp else 6.dp,
-                                                    vertical = 5.dp
-                                                ),
-                                            horizontalAlignment = if (cardWidthDp < 28.dp) Alignment.CenterHorizontally else Alignment.Start,
-                                            verticalArrangement = if (cardWidthDp < 28.dp) Arrangement.Center else Arrangement.SpaceBetween
+                                                .fillMaxSize()
+                                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
                                         ) {
-                                            if (cardWidthDp < 28.dp) {
-                                                // Only tiny slivers (<28dp) show a live/dot marker
-                                                if (isLive) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(7.dp)
-                                                            .clip(RoundedCornerShape(4.dp))
-                                                            .background(AccentLive)
-                                                    )
-                                                } else {
-                                                    Text(
-                                                        "•",
-                                                        color = TextMuted,
-                                                        fontSize = 14.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 1
-                                                    )
-                                                }
-                                            } else if (isUltraNarrow) {
-                                                // Narrow slots drop the LIVE badge so the actual show name stays visible
+                                            ChannelLogoBox(ch, sizeDp = 42, isHighlighted = isChannelPlaying)
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                ch.name,
+                                                color = if (isChannelPlaying) AccentCyan else TextPrimary,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = if (isChannelPlaying) FontWeight.Bold else FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (isChannelPlaying) {
+                                                Text("PLAYING", color = AccentCyan, fontSize = 7.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                            }
+                                        }
+                                    }
+
+                                    // Dynamic sharp rectangular program poster (no rounding!)
+                                    Box(
+                                        modifier = Modifier
+                                            .width(POSTER_COL_WIDTH)
+                                            .fillMaxHeight()
+                                            .padding(end = 4.dp, top = 5.dp, bottom = 5.dp)
+                                            .clip(RectangleShape)
+                                            .background(BgElevated)
+                                            .border(0.5.dp, BorderSubtle.copy(alpha = 0.7f), RectangleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val posterUrl = focusedProgram?.posterUrl.orEmpty()
+                                        if (posterUrl.isNotBlank()) {
+                                            AsyncImage(
+                                                model = posterUrl,
+                                                contentDescription = focusedProgram?.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else if (ch.logoUrl.isNotBlank()) {
+                                            AsyncImage(
+                                                model = ch.logoUrl,
+                                                contentDescription = ch.name,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.fillMaxSize().padding(4.dp).alpha(0.5f)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Synced Horizontal Timeline (-24h past .. NOW .. +36h future)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .horizontalScroll(timelineScroll)
+                                        .border(0.5.dp, BorderSubtle.copy(alpha = 0.35f))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(totalWidthDp)
+                                            .fillMaxHeight()
+                                    ) {
+                                        if (programs.isEmpty()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .offset(x = nowOffsetDp)
+                                                    .fillMaxHeight()
+                                                    .padding(start = 12.dp),
+                                                contentAlignment = Alignment.CenterStart
+                                            ) {
                                                 Text(
-                                                    prog.title,
-                                                    color = TextPrimary,
-                                                    fontSize = 9.5.sp,
-                                                    lineHeight = 11.5.sp,
-                                                    fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
-                                                    maxLines = 3,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    if (ch.isJioChannel) "Loading guide..." else "No guide data",
+                                                    color = TextMuted,
+                                                    fontSize = 11.sp
                                                 )
-                                                if (isLive) {
-                                                    LinearProgressIndicator(
-                                                        progress = { prog.progressAt(nowMs) },
-                                                        modifier = Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(2.dp)),
-                                                        color = AccentCyan,
-                                                        trackColor = BgCard,
-                                                        gapSize = 0.dp,
-                                                        drawStopIndicator = {}
-                                                    )
-                                                }
-                                            } else if (isNarrow) {
-                                                Text(
-                                                    prog.title,
-                                                    color = TextPrimary,
-                                                    fontSize = 11.sp,
-                                                    lineHeight = 13.sp,
-                                                    fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
-                                                    maxLines = 3,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.fillMaxWidth()
+                                            }
+                                        } else {
+                                            programs.forEachIndexed { idx, prog ->
+                                                if (prog.endMs <= timelineStartMs || prog.startMs >= timelineEndMs) return@forEachIndexed
+                                                val visStart = maxOf(prog.startMs, timelineStartMs)
+                                                val nextStart = programs.getOrNull(idx + 1)?.startMs ?: timelineEndMs
+                                                val visEnd = minOf(prog.endMs, nextStart, timelineEndMs)
+                                                if (visEnd <= visStart) return@forEachIndexed
+                                                val durationMins = (visEnd - visStart) / 60_000f
+                                                val startOffsetDp = (((visStart - timelineStartMs) / 60_000f) * DP_PER_MINUTE).dp
+                                                val cardWidthDp = (durationMins * DP_PER_MINUTE).dp - 3.dp
+                                                if (cardWidthDp < 12.dp) return@forEachIndexed
+                                                val isLive = prog.isLiveAt(nowMs)
+                                                val isPast = prog.endMs <= nowMs
+                                                val canCatchup = EpgCatchupPolicy.isPlayableCatchup(ch, prog, nowMs)
+                                                val isPastDisabled = isPast && !canCatchup
+                                                val isUltraNarrow = cardWidthDp < 58.dp
+                                                val isNarrow = cardWidthDp < 92.dp
+                                                val timeLabel = formatCompactRange(prog.startMs, prog.endMs, currentDayOfYear, dayFmt)
+                                                val hasReminder = !isLive && !isPast && reminderById.containsKey(
+                                                    ProgramReminderManager.buildReminderId(ch.id, prog.startMs)
                                                 )
-                                                if (isLive) {
-                                                    LinearProgressIndicator(
-                                                        progress = { prog.progressAt(nowMs) },
-                                                        modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),
-                                                        color = AccentCyan,
-                                                        trackColor = BgCard,
-                                                        gapSize = 0.dp,
-                                                        drawStopIndicator = {}
-                                                    )
-                                                } else {
-                                                    Text(
-                                                        formatCompactTime(prog.startMs, includePeriod = true),
-                                                        color = TextSecondary,
-                                                        fontSize = 9.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            } else {
-                                                Text(
-                                                    prog.title,
-                                                    color = TextPrimary,
-                                                    fontSize = 11.5.sp,
-                                                    lineHeight = 13.5.sp,
-                                                    fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.fillMaxWidth()
-                                                )
-                                                Column(modifier = Modifier.fillMaxWidth()) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
+
+                                                Column(
+                                                    modifier = Modifier
+                                                        .offset(x = startOffsetDp)
+                                                        .width(cardWidthDp)
+                                                        .fillMaxHeight()
+                                                        .padding(vertical = 4.dp)
+                                                        .alpha(if (isPastDisabled) 0.45f else 1f)
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(
+                                                            when {
+                                                                isLive -> AccentCyan.copy(alpha = 0.17f)
+                                                                isPastDisabled -> Color(0xFF23262B)
+                                                                canCatchup -> BgElevated.copy(alpha = 0.92f)
+                                                                hasReminder -> AccentAmber.copy(alpha = 0.14f)
+                                                                else -> BgElevated.copy(alpha = 0.86f)
+                                                            }
+                                                        )
+                                                        .border(
+                                                            width = if (isLive || hasReminder) 1.2.dp else 0.7.dp,
+                                                            color = when {
+                                                                isLive -> AccentCyan
+                                                                isPastDisabled -> BorderSubtle.copy(alpha = 0.5f)
+                                                                canCatchup -> AccentGreen.copy(alpha = 0.55f)
+                                                                hasReminder -> AccentAmber.copy(alpha = 0.85f)
+                                                                else -> BorderSubtle
+                                                            },
+                                                            shape = RoundedCornerShape(6.dp)
+                                                        )
+                                                        .clickable { selectedProgramPair = ch to prog }
+                                                        .padding(
+                                                            horizontal = if (isUltraNarrow) 4.dp else 6.dp,
+                                                            vertical = 5.dp
+                                                        ),
+                                                    horizontalAlignment = if (cardWidthDp < 28.dp) Alignment.CenterHorizontally else Alignment.Start,
+                                                    verticalArrangement = if (cardWidthDp < 28.dp) Arrangement.Center else Arrangement.SpaceBetween
+                                                ) {
+                                                    if (cardWidthDp < 28.dp) {
                                                         if (isLive) {
                                                             Box(
                                                                 modifier = Modifier
-                                                                    .clip(RoundedCornerShape(3.dp))
+                                                                    .size(7.dp)
+                                                                    .clip(RoundedCornerShape(4.dp))
                                                                     .background(AccentLive)
-                                                                    .padding(horizontal = 3.5.dp, vertical = 0.5.dp)
-                                                            ) {
-                                                                Text("LIVE", color = Color.White, fontSize = 7.sp, lineHeight = 8.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                                                            }
-                                                        } else if (hasReminder) {
-                                                            Icon(
-                                                                Icons.Default.NotificationsActive,
-                                                                contentDescription = "Reminder set",
-                                                                tint = AccentAmber,
-                                                                modifier = Modifier.size(11.dp)
+                                                            )
+                                                        } else {
+                                                            Text("•", color = TextMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                                        }
+                                                    } else if (isUltraNarrow) {
+                                                        Text(
+                                                            prog.title,
+                                                            color = if (isPastDisabled) TextMuted else TextPrimary,
+                                                            fontSize = 9.5.sp,
+                                                            lineHeight = 11.5.sp,
+                                                            fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
+                                                            maxLines = 3,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        )
+                                                        if (isLive) {
+                                                            LinearProgressIndicator(
+                                                                progress = { prog.progressAt(nowMs) },
+                                                                modifier = Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(2.dp)),
+                                                                color = AccentCyan,
+                                                                trackColor = BgCard,
+                                                                gapSize = 0.dp,
+                                                                drawStopIndicator = {}
                                                             )
                                                         }
+                                                    } else if (isNarrow) {
                                                         Text(
-                                                            timeLabel,
-                                                            color = if (isLive) AccentCyan else if (hasReminder) AccentAmber else TextSecondary,
-                                                            fontSize = 9.5.sp,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
+                                                            prog.title,
+                                                            color = if (isPastDisabled) TextMuted else TextPrimary,
+                                                            fontSize = 11.sp,
+                                                            lineHeight = 13.sp,
+                                                            fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
+                                                            maxLines = 3,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.fillMaxWidth()
                                                         )
-                                                    }
-                                                    if (isLive) {
-                                                        Spacer(Modifier.height(2.5.dp))
-                                                        LinearProgressIndicator(
-                                                            progress = { prog.progressAt(nowMs) },
-                                                            modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),
-                                                            color = AccentCyan,
-                                                            trackColor = BgCard,
-                                                            gapSize = 0.dp,
-                                                            drawStopIndicator = {}
+                                                        if (isLive) {
+                                                            LinearProgressIndicator(
+                                                                progress = { prog.progressAt(nowMs) },
+                                                                modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),
+                                                                color = AccentCyan,
+                                                                trackColor = BgCard,
+                                                                gapSize = 0.dp,
+                                                                drawStopIndicator = {}
+                                                            )
+                                                        } else {
+                                                            Text(
+                                                                formatCompactTime(prog.startMs, includePeriod = true),
+                                                                color = if (canCatchup) AccentGreen else TextMuted,
+                                                                fontSize = 9.sp,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    } else {
+                                                        Text(
+                                                            prog.title,
+                                                            color = if (isPastDisabled) TextMuted else TextPrimary,
+                                                            fontSize = 11.5.sp,
+                                                            lineHeight = 13.5.sp,
+                                                            fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.fillMaxWidth()
                                                         )
+                                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                                            Row(
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                            ) {
+                                                                if (isLive) {
+                                                                    Box(
+                                                                        modifier = Modifier
+                                                                            .clip(RoundedCornerShape(3.dp))
+                                                                            .background(AccentLive)
+                                                                            .padding(horizontal = 3.5.dp, vertical = 0.5.dp)
+                                                                    ) {
+                                                                        Text("LIVE", color = Color.White, fontSize = 7.sp, lineHeight = 8.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                                                    }
+                                                                } else if (canCatchup) {
+                                                                    Icon(
+                                                                        Icons.Default.History,
+                                                                        contentDescription = "Catch-up available",
+                                                                        tint = AccentGreen,
+                                                                        modifier = Modifier.size(11.dp)
+                                                                    )
+                                                                } else if (hasReminder) {
+                                                                    Icon(
+                                                                        Icons.Default.NotificationsActive,
+                                                                        contentDescription = "Reminder set",
+                                                                        tint = AccentAmber,
+                                                                        modifier = Modifier.size(11.dp)
+                                                                    )
+                                                                }
+                                                                Text(
+                                                                    timeLabel,
+                                                                    color = when {
+                                                                        isLive -> AccentCyan
+                                                                        canCatchup -> AccentGreen
+                                                                        isPastDisabled -> TextMuted
+                                                                        hasReminder -> AccentAmber
+                                                                        else -> TextSecondary
+                                                                    },
+                                                                    fontSize = 9.5.sp,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                            }
+                                                            if (isLive) {
+                                                                Spacer(Modifier.height(2.5.dp))
+                                                                LinearProgressIndicator(
+                                                                    progress = { prog.progressAt(nowMs) },
+                                                                    modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),
+                                                                    color = AccentCyan,
+                                                                    trackColor = BgCard,
+                                                                    gapSize = 0.dp,
+                                                                    drawStopIndicator = {}
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     }
                                 }
-
-                                // Live edge line at x = 0
-                                Box(
-                                    modifier = Modifier
-                                        .width(2.dp)
-                                        .fillMaxHeight()
-                                        .background(AccentLive.copy(alpha = 0.85f))
-                                )
                             }
+                            HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
                         }
                     }
-                    HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
                 }
+            }
+
+            // Single unbroken vertical RED LIVE line spanning from ruler top all the way down across all rows
+            if (liveLineOffsetDp >= 0.dp && liveLineOffsetDp <= viewportTimelineWidth) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = CHANNEL_COL_WIDTH + liveLineOffsetDp)
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(AccentLive)
+                )
             }
         }
     }
 
     selectedProgramPair?.let { (ch, prog) ->
         val isLive = prog.isLiveAt(nowMs)
+        val isPast = prog.endMs <= nowMs
+        val canCatchup = EpgCatchupPolicy.isPlayableCatchup(ch, prog, nowMs)
         val isUpcoming = !isLive && prog.startMs > nowMs
         val durationMin = ((prog.endMs - prog.startMs) / 60_000L).coerceAtLeast(1L)
         val existingReminder = reminderById[ProgramReminderManager.buildReminderId(ch.id, prog.startMs)]
@@ -831,10 +959,37 @@ fun EpgScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (prog.posterUrl.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(112.dp)
+                                .clip(RectangleShape)
+                                .background(BgElevated)
+                                .border(0.7.dp, BorderSubtle, RectangleShape)
+                        ) {
+                            AsyncImage(
+                                model = prog.posterUrl,
+                                contentDescription = prog.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
                     Text(
                         "${fullDayFmt.format(Date(prog.startMs))} – ${timeFmt.format(Date(prog.endMs))} • $durationMin min" +
-                            (if (isLive) " • LIVE NOW" else ""),
-                        color = if (isLive) AccentLive else TextSecondary,
+                            when {
+                                isLive -> " • LIVE NOW"
+                                canCatchup -> " • CATCH-UP"
+                                isPast -> " • ENDED"
+                                else -> ""
+                            },
+                        color = when {
+                            isLive -> AccentLive
+                            canCatchup -> AccentGreen
+                            isPast -> TextMuted
+                            else -> TextSecondary
+                        },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -843,6 +998,10 @@ fun EpgScreen(
                     }
                     if (prog.description.isNotBlank()) {
                         Text(prog.description, color = TextSecondary, fontSize = 13.sp)
+                    } else if (isPast && !canCatchup) {
+                        Text("Catch-up playback is not available for this show on ${ch.name}.", color = TextMuted, fontSize = 12.5.sp)
+                    } else if (canCatchup) {
+                        Text("Tap Watch Catch-up below to play this past program.", color = AccentGreen, fontSize = 12.5.sp)
                     } else {
                         Text("Upcoming broadcast on ${ch.name}.", color = TextMuted, fontSize = 12.5.sp)
                     }
@@ -921,15 +1080,23 @@ fun EpgScreen(
             },
             confirmButton = {
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentCyan),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (canCatchup) AccentGreen else AccentCyan),
                     onClick = {
                         selectedProgramPair = null
-                        onPlayLive(ch)
+                        if (canCatchup) onPlayCatchup(ch, prog) else onPlayLive(ch)
                     }
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = BgDeep, modifier = Modifier.size(16.dp))
+                    Icon(if (canCatchup) Icons.Default.History else Icons.Default.PlayArrow, contentDescription = null, tint = BgDeep, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(if (isLive) "Watch Live" else "Open Channel", color = BgDeep, fontWeight = FontWeight.Bold)
+                    Text(
+                        when {
+                            canCatchup -> "Watch Catch-up"
+                            isLive -> "Watch Live"
+                            else -> "Open Channel"
+                        },
+                        color = BgDeep,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {

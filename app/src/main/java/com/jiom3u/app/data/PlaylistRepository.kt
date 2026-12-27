@@ -625,8 +625,9 @@ class PlaylistRepository(
             epgPrefetchTimestamps[key] = now
             val baseUrl = settingsStore.effectiveJioBaseUrl()
             val merged = mutableListOf<EpgProgram>()
+            val minOffset = if (includeTomorrow) -1 else 0
             val maxOffset = if (includeTomorrow) 2 else 0
-            for (offset in 0..maxOffset) {
+            for (offset in minOffset..maxOffset) {
                 jioApi.fetchChannelEpg(baseUrl, jioChannelId, offset).onSuccess { merged.addAll(it) }
             }
             val deduped = merged
@@ -674,13 +675,15 @@ class PlaylistRepository(
     fun getUpcomingProgramsFor(
         channel: Channel,
         map: Map<String, List<EpgProgram>> = _upcomingEpg.value,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        lookbackHours: Int = com.jiom3u.app.model.EpgCatchupPolicy.DEFAULT_LOOKBACK_HOURS
     ): List<EpgProgram> {
         val accepted = mutableListOf<EpgProgram>()
         val keys = lookupKeysFor(channel)
         val minOverlapMs = 2 * 60_000L
+        val windowStart = nowMs - lookbackHours * 3600_000L
         for (k in keys) {
-            val list = map[k]?.filter { it.endMs > nowMs }?.sortedBy { it.startMs } ?: continue
+            val list = map[k]?.filter { it.endMs > windowStart }?.sortedBy { it.startMs } ?: continue
             for (prog in list) {
                 if (prog.endMs <= prog.startMs) continue
                 val overlapsExisting = accepted.any { existing ->

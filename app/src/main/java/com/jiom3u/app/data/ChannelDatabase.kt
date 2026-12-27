@@ -555,8 +555,10 @@ class ChannelDatabase(context: Context) :
 
     fun getUpcomingProgramsMap(
         nowMs: Long = System.currentTimeMillis(),
-        horizonHours: Int = 48
+        horizonHours: Int = 48,
+        lookbackHours: Int = com.jiom3u.app.model.EpgCatchupPolicy.DEFAULT_LOOKBACK_HOURS
     ): Map<String, List<EpgProgram>> {
+        val windowStart = nowMs - lookbackHours * 3600_000L
         val windowEnd = nowMs + horizonHours * 3600_000L
         val map = HashMap<String, MutableList<EpgProgram>>()
         var offset = 0
@@ -571,7 +573,7 @@ class ChannelDatabase(context: Context) :
                 ORDER BY start_ms ASC, id ASC
                 LIMIT ? OFFSET ?
                 """.trimIndent(),
-                arrayOf(nowMs.toString(), windowEnd.toString(), pageSize.toString(), offset.toString())
+                arrayOf(windowStart.toString(), windowEnd.toString(), pageSize.toString(), offset.toString())
             ).use { c ->
                 while (c.moveToNext()) {
                     rows++

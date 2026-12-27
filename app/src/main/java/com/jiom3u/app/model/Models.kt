@@ -184,3 +184,17 @@ object AppLinks {
     const val TELEGRAM_SUPPORT_URL = "https://t.me/jiom3u_iptv"
     const val GITHUB_REPO_URL = "https://github.com/balveerjat7/jiom3u-iptv"
 }
+
+object EpgCatchupPolicy {
+    const val DEFAULT_LOOKBACK_HOURS = 24
+    const val DEFAULT_MAX_CATCHUP_DAYS = 7
+
+    fun isPlayableCatchup(channel: Channel, program: EpgProgram, nowMs: Long): Boolean {
+        if (program.endMs > nowMs) return false
+        val maxDays = if (channel.catchupDays > 0) channel.catchupDays else DEFAULT_MAX_CATCHUP_DAYS
+        val maxAgeMs = maxDays * 86_400_000L
+        if (nowMs - program.startMs > maxAgeMs) return false
+        return (channel.isJioChannel && channel.isCatchupAvailable) ||
+            channel.catchupSource.isNotBlank()
+    }
+}

@@ -38,7 +38,8 @@ data class ActivePlayback(
     val channel: Channel,
     val overrideUrl: String? = null,
     val quality: JioTvQuality = JioTvQuality.AUTO,
-    val catchupTitle: String? = null
+    val catchupTitle: String? = null,
+    val catchupPosterUrl: String? = null
 )
 
 data class DeadCheckUiState(
@@ -624,7 +625,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             repository.buildJioLiveUrl(settingsStore.effectiveJioBaseUrl(), current.channel.jioChannelId, quality)
         }
-        _activePlayback.value = current.copy(overrideUrl = url, quality = quality, catchupTitle = null)
+        _activePlayback.value = current.copy(overrideUrl = url, quality = quality, catchupTitle = null, catchupPosterUrl = null)
     }
 
     fun playCatchup(channel: Channel, program: EpgProgram) {
@@ -642,7 +643,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             channel = channel,
             overrideUrl = url,
             quality = settingsStore.current.jioDefaultQuality,
-            catchupTitle = program.title
+            catchupTitle = program.title,
+            catchupPosterUrl = program.posterUrl.takeIf { it.isNotBlank() }
         )
     }
 

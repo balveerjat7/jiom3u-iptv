@@ -112,8 +112,33 @@ class SharedPlayerState(
         internal set
     var activeDataLimitLabel by mutableStateOf<String?>(null)
         internal set
+    var isSeekable by mutableStateOf(false)
+        internal set
+    var currentPositionMs by mutableStateOf(0L)
+        internal set
+    var durationMs by mutableStateOf(0L)
+        internal set
     private var lastMaxVideoHeight: Int = Int.MAX_VALUE
     private var onAudioOnlyToggleCallback: ((Boolean) -> Unit)? = null
+
+    fun refreshPlaybackPosition() {
+        val dur = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        durationMs = dur
+        currentPositionMs = if (dur > 0L) pos.coerceAtMost(dur) else pos
+        isSeekable = exoPlayer.isCurrentMediaItemSeekable && dur > 0L
+    }
+
+    fun seekTo(positionMs: Long) {
+        val dur = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        val target = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        exoPlayer.seekTo(target)
+        currentPositionMs = target
+    }
+
+    fun seekBy(deltaMs: Long) {
+        seekTo(exoPlayer.currentPosition + deltaMs)
+    }
 
     internal fun bindAudioOnlyCallback(cb: (Boolean) -> Unit) {
         onAudioOnlyToggleCallback = cb
