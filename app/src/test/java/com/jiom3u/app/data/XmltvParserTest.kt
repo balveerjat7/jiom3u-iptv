@@ -161,4 +161,43 @@ class XmltvParserTest {
     fun malformedXmlThrowsXmlPullParserException() {
         parseAll("<tv><programme start=\"20261226100000 +0000\"><title>Broken</tv>")
     }
+
+    @Test
+    fun parsesChannelDisplayNamesAndNormalizesNames() {
+        val xml = """
+            <tv>
+              <channel id="173"><display-name>Aaj Tak</display-name></channel>
+              <channel id="191"><display-name>Colors HD</display-name></channel>
+              <programme start="20261226100000 +0000" stop="20261226110000 +0000" channel="173">
+                <title>Breaking News</title>
+              </programme>
+            </tv>
+        """.trimIndent()
+
+        val channelNames = mutableMapOf<String, String>()
+        val programs = mutableListOf<EpgProgram>()
+        XmltvParser.parseStream(
+            inputStream = ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)),
+            windowStartMs = utcMs("2026-12-26T00:00:00Z"),
+            windowEndMs = utcMs("2026-12-27T00:00:00Z"),
+            onChannelName = { id, dn -> channelNames[id] = dn }
+        ) { programs.addAll(it) }
+
+        assertEquals("Aaj Tak", channelNames["173"])
+        assertEquals("Colors HD", channelNames["191"])
+        assertEquals(1, programs.size)
+
+        assertEquals(
+            XmltvParser.normalizeChannelName("Aaj Tak (1080p)"),
+            XmltvParser.normalizeChannelName("Aaj Tak")
+        )
+        assertEquals(
+            XmltvParser.normalizeChannelName("Colors HD [Geo-blocked]"),
+            XmltvParser.normalizeChannelName("Colors")
+        )
+        assertEquals(
+            XmltvParser.normalizeChannelName("DD National Ⓨ"),
+            XmltvParser.normalizeChannelName("DD National")
+        )
+    }
 }

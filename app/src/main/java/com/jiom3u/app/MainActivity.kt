@@ -525,7 +525,8 @@ class MainActivity : ComponentActivity() {
                                     onOpenSetup = { viewModel.openSetupWizard() },
                                     reminders = reminders,
                                     onCancelReminder = { id -> viewModel.cancelProgramReminder(id) },
-                                    onClearAllReminders = { viewModel.clearAllReminders() }
+                                    onClearAllReminders = { viewModel.clearAllReminders() },
+                                    onSyncFreeEpg = { viewModel.syncFreeEpg() }
                                 )
                             }
                         }

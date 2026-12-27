@@ -371,7 +371,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshGuideFor(channels: List<Channel>) {
         viewModelScope.launch {
             _isBusy.value = true
-            val xmlRes = repository.syncJioEpgXml()
+            val hasJio = allChannels.value.any { it.isJioChannel }
+            val xmlRes = if (hasJio) repository.syncJioEpgXml() else null
             val jioTargets = channels.filter { it.isJioChannel }.take(15)
             jioTargets.forEachIndexed { idx, ch ->
                 repository.prefetchJioChannelEpg(
@@ -384,15 +385,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (jioTargets.isNotEmpty()) {
                 repository.refreshNowPlaying()
             }
+            val freeRes = if (settingsStore.current.freeEpgEnabled && allChannels.value.any { !it.isJioChannel }) {
+                repository.syncFreePlaylistsEpg(forceRefreshConfig = true)
+            } else null
             _isBusy.value = false
-            xmlRes.onSuccess { count ->
-                emitMessage("Guide refreshed ($count XML entries + 36h live schedule)")
-            }.onFailure {
-                if (jioTargets.isNotEmpty()) {
+
+            val freeCount = freeRes?.getOrNull() ?: 0
+            val jioCount = xmlRes?.getOrNull()
+            when {
+                jioCount != null && freeCount > 0 ->
+                    emitMessage("Guide refreshed (JioTV: $jioCount, Free TV: $freeCount)")
+                jioCount != null ->
+                    emitMessage("Guide refreshed ($jioCount XML entries + 36h live schedule)")
+                freeCount > 0 ->
+                    emitMessage("Free TV guide refreshed ($freeCount matched entries)")
+                jioTargets.isNotEmpty() ->
                     emitMessage("Refreshed 36h live guide for ${jioTargets.size} channels")
-                } else {
-                    emitMessage("EPG not ready yet: ${it.message}")
-                }
+                freeRes?.isFailure == true ->
+                    emitMessage("Free EPG failed: ${freeRes.exceptionOrNull()?.message}")
+                else ->
+                    emitMessage("EPG not ready yet: ${xmlRes?.exceptionOrNull()?.message ?: "no data"}")
+            }
+        }
+    }
+
+    fun syncFreeEpg() {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.syncFreePlaylistsEpg(forceRefreshConfig = true)
+            _isBusy.value = false
+            res.onSuccess { count ->
+                emitMessage(
+                    if (count > 0) "Synced $count Free TV EPG entries"
+                    else "No matching Free TV EPG entries found"
+                )
+            }.onFailure {
+                emitMessage("Free EPG failed: ${it.message}")
             }
         }
     }

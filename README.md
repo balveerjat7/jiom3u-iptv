@@ -1,18 +1,119 @@
 # JioM3U IPTV
 
-Android mobile IPTV player built with **Kotlin + Jetpack Compose + Media3 (ExoPlayer)** combining:
-- **Built-in [JioTV Go](https://github.com/jiotv-go/jiotv_go) (`v3.22.0`)** embedded server (`arm64-v8a` & `armeabi-v7a`) with auto-start foreground service, in-app OTP login, quality selector, DRM support, EPG, Catch-up, and remote server URL mode.
-- **Clean IPTV Player features** inspired by modern M3U IPTV players: unlimited M3U/M3U8 URL & local file playlists, Xtream Codes API, streaming XMLTV/GZIP EPG, `#KODIPROP` Widevine/ClearKey & `#EXTVLCOPT` headers, favorites, rename/group/hide channel editing, swipe brightness/volume gestures, PiP, auto-reconnect, and 4-digit App PIN lock.
+**JioM3U IPTV** is a fast, modern Android IPTV player built with **Kotlin, Jetpack Compose, Material 3, and AndroidX Media3 (ExoPlayer)**. It combines an optional built-in **[JioTV Go](https://github.com/jiotv-go/jiotv_go)** (`v3.22.0`) local server with full M3U, Xtream Codes, and XMLTV EPG support in one clean app.
 
-## Download
-Download the ready-to-install signed APK from the **Releases** tab on GitHub.
+> **Disclaimer:** JioM3U IPTV is **NOT** an official Jio or JioTV app. It is not affiliated with, endorsed by, or sponsored by Reliance Jio Infocomm Limited or any broadcaster. The app does not host or distribute any TV streams; it only plays content provided by the user's own account, playlists, or third-party public directories.
+
+---
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/live-tv.png" width="240" alt="Live TV Home Screen" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/player-drawer.png" width="460" alt="Fullscreen Player with Channel Drawer" />
+</p>
+
+*(Left: Live TV with Now/Next EPG, Material You theme, and clear logos. Right: Fullscreen player with swipeable category channel drawer.)*
+
+---
+
+## Features
+
+### Live TV & Channels
+- **Docked Mini-Player** at the top of both Live TV and Guide tabs — seamlessly expands to fullscreen or shrinks back without reloading the stream.
+- **Active Playing Highlight** on both Live TV cards (Recent / List / Grid) and the Guide sticky channel column.
+- **Clear Channel Logos** with compact framing across Live TV, Guide, and the player drawer.
+- **Filters & Search:** Playlist source chips, Category, Language, Favorites, and instant search.
+- **List & Grid Views** plus a **Recently Watched** row.
+- **Channel Editing:** Long-press any channel to rename, move category, favorite, hide, lock with PIN, or pin to top.
+- **Auto-play Last Channel** (optional toggle under **Settings → Playback**).
+
+### 36-Hour TV Guide (EPG) & Program Reminders
+- **36-hour forward timeline** anchored strictly at **LIVE NOW** with a sticky left channel column, category/language filters, and time jump pills (`Now`, `+6h` ... `+36h`).
+- **Program Reminders:** Tap any upcoming show in the Guide to schedule a notification **`At start`**, **`5m before`**, or **`15m before`**.
+  - Reminded shows highlight with an amber border and bell badge.
+  - Tapping the notification (**Watch Now**) jumps directly to that channel.
+  - Reminders survive app restarts, phone reboots (`BOOT_COMPLETED`), and app updates (`MY_PACKAGE_REPLACED`).
+  - Manage or clear reminders anytime from **Settings → Upcoming Reminders**.
+- **Free Playlist EPG:**
+  - **India:** Smart normalized channel-name matching against [`mitthu786/tvepg`](https://github.com/mitthu786/tvepg) (`epg.xml.gz`) with `epgshare01` fallback, controlled remotely via [`config/sources.json`](config/sources.json).
+  - **Other Countries:** Automatically reads comma-separated `url-tvg` / `x-tvg-url` links from each playlist header (US, PK, UK, etc.).
+  - Optional **Custom Free EPG URL** and toggle in **Settings → Free Playlist EPG**.
+  - JioTV login channels keep using the built-in server's live 36-hour EPG independently.
+
+### Free Live TV & Sources (No Hardcoded Playlists)
+- **First-Launch Setup Wizard:** Choose Free Live TV (fetched live online), JioTV OTP Login, M3U URL, Local `.m3u` File, or Xtream Codes.
+- **3 Live Online Directories:**
+  - **Free-Codecs IPTV Finder** (`free-codecs.com/app/iptv-finder/` — verified working counts)
+  - **iptv-org** (`github.com/iptv-org/iptv` — countries, categories, and 200+ languages)
+  - **Free-TV** (`github.com/Free-TV/IPTV` — curated country playlists)
+- **Dead Channel Checker:** Tests free/external IPTV channels concurrently (`HEAD` / `GET Range`), shows live Working / Dead / Skip counts, and lets you bulk-hide dead channels (restorable in Settings).
+
+### Video Player, PiP & Media Controls
+- **Shared Media3 (ExoPlayer) Session:** Smooth transitions between Mini-Player, Guide Mini-Player, Fullscreen, and PiP.
+- **Swipe Gestures:** Vertical swipe to switch channels (with centered **logo + name switch banner**), plus brightness and volume swipes.
+- **Track & Display Controls:** Audio track selector (also in Mini-Player), video quality/resolution, subtitles, aspect ratio, and auto-reconnect.
+- **Compact Landscape Channel Drawer:** Swipe left/right between categories, filter by language, search, and see live Now EPG.
+- **Picture-in-Picture (PiP):** Auto-enter when leaving the app while playing, with **Prev | Play/Pause | Next** buttons; closing PiP stops playback cleanly.
+- **Lock Screen & Headphone Controls:** Full `MediaSession` integration with media notification controls and audio focus handling.
+
+### Built-in JioTV Go Server (Optional)
+- Runs embedded **JioTV Go `v3.22.0`** as an Android foreground service (Android 15 `dataSync` `onTimeout` safe).
+- In-app **OTP Login / Logout**, Start / Stop / Restart controls, live server logs, `Copy M3U` & `Copy EPG` URLs, DRM toggle, remote server mode, and optional LAN sharing (`0.0.0.0`) with explicit security warning.
+
+### Appearance, Updates & Diagnostics
+- **Material You Theme Engine:** `System`, `Light`, `Dusk`, `Dark`, and `OLED` (pure black) + Android 12+ Dynamic Colors.
+- **In-App Updater:** Silent launch check + manual **Check for Update**, popup changelog, automatic CPU ABI selection (`arm64-v8a` / `armeabi-v7a` / universal fallback), and direct in-app download/install.
+- **Diagnostics & Logs:** View, copy, share, or clear recent app logs and crash reports right from **Settings → Diagnostics & Logs**.
+
+---
+
+## Installation
+
+1. Open the [**Releases**](https://github.com/balveerjat7/jiom3u-iptv/releases/latest) page.
+2. Download the APK matching your phone:
+   - **`JioM3U-IPTV-vX.Y.Z-arm64-v8a.apk`** (~11 MB) — Recommended for almost all modern Android phones (2018+).
+   - **`JioM3U-IPTV-vX.Y.Z-armeabi-v7a.apk`** (~11 MB) — Older 32-bit Android phones.
+   - **`JioM3U-IPTV-vX.Y.Z.apk`** (~18 MB) — Universal APK (works on both).
+3. Tap the downloaded APK and allow **Install unknown apps** if prompted.
+   - *Note about Google Play Protect:* Because this APK is sideloaded from GitHub instead of the Google Play Store, Play Protect may show an informational warning (*"Unrecognized app"*). Verify you downloaded it from this official GitHub repository before installing.
+4. Future updates arrive automatically inside the app (**Settings → App Updates**).
+
+---
+
+## Privacy & Security
+
+JioM3U IPTV collects **no analytics, no ads, and no telemetry**. All personal data stays strictly **on your device**:
+
+- **Stored locally only:** Playlists, Xtream credentials, channel edits/favorites, reminders, and settings live inside private app storage (`SQLite` + `SharedPreferences`).
+- **JioTV tokens:** Kept privately inside `filesDir/jiotv_go/` and only sent to the local/configured JioTV Go server.
+- **Backups disabled:** `android:allowBackup="false"` prevents Xtream credentials or tokens from being uploaded to cloud backups.
+- **Automatic log redaction:** Before anything is written to **Diagnostics & Logs**, tokens, OTPs, phone numbers, `Authorization`/`Cookie` headers, `username=`/`user=`/`password=` query params, `/live|movie|series/user/pass/` Xtream paths, and `http://user:pass@` URLs are automatically replaced with `***`.
+- **Optional App PIN Lock:** 4-digit PIN lock on app launch and per-channel protection.
+
+---
 
 ## Building from Source
-1. Download `jiotv_go-android-arm64` and `jiotv_go-android5-armv7` from [JioTV Go Releases](https://github.com/jiotv-go/jiotv_go/releases/tag/v3.22.0) and place them at:
+
+1. Clone this repository.
+2. Download the prebuilt JioTV Go `v3.22.0` Android binaries from [jiotv-go/jiotv_go Releases](https://github.com/jiotv-go/jiotv_go/releases/tag/v3.22.0) and place them at:
    - `app/src/main/jniLibs/arm64-v8a/libjiotv_go.so`
    - `app/src/main/jniLibs/armeabi-v7a/libjiotv_go.so`
-2. Configure Android SDK in `local.properties`.
-3. Build with `gradle assembleDebug` (or add `keystore.properties` and run `gradle assembleRelease`).
+3. Configure your Android SDK path in `local.properties` (SDK 35, JDK 17+, Gradle 8.8).
+4. Run unit tests:
+   ```bash
+   gradle testReleaseUnitTest
+   ```
+5. Build APK:
+   ```bash
+   gradle assembleDebug
+   ```
+   *(For signed release APKs, provide `keystore.properties` or use the automated `.github/workflows/release.yml` GitHub Actions workflow.)*
 
-## Attribution
-Bundles prebuilt binaries of [jiotv-go/jiotv_go](https://github.com/jiotv-go/jiotv_go) (licensed under CC BY 4.0) inside release APKs.
+---
+
+## License & Third-Party Notices
+
+- Release APKs bundle unmodified prebuilt binaries of **[jiotv-go/jiotv_go](https://github.com/jiotv-go/jiotv_go) (`v3.22.0`)**, which is licensed under **[Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)**.
+- See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for full attribution details covering JioTV Go, public playlist/EPG projects, and Android open-source libraries.

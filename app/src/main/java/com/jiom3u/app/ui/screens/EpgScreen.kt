@@ -866,25 +866,41 @@ fun EpgScreen(
                                 Text("Cancel Reminder", color = AccentLive, fontWeight = FontWeight.SemiBold)
                             }
                         } else {
-                            Text("Notify me:", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(0 to "At start", 5 to "5m before", 15 to "15m before").forEach { (mins, label) ->
-                                    FilterChip(
-                                        selected = selectedLead == mins,
-                                        onClick = { selectedLead = mins },
-                                        label = { Text(label, fontSize = 11.sp) }
-                                    )
+                            val ctx = androidx.compose.ui.platform.LocalContext.current
+                            val hasNotifPerm = ProgramReminderManager.hasNotificationPermission(ctx)
+                            if (!hasNotifPerm) {
+                                Text(
+                                    "Notifications are off — enable them in App Settings to get reminders.",
+                                    color = AccentLive,
+                                    fontSize = 11.5.sp
+                                )
+                                OutlinedButton(
+                                    onClick = { ProgramReminderManager.openAppNotificationSettings(ctx) },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Open Notification Settings", color = AccentCyan, fontWeight = FontWeight.SemiBold)
                                 }
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    onSetReminder(ch, prog, selectedLead)
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.NotificationsNone, contentDescription = null, tint = AccentAmber, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Set Reminder", color = AccentAmber, fontWeight = FontWeight.SemiBold)
+                            } else {
+                                Text("Notify me:", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(0 to "At start", 5 to "5m before", 15 to "15m before").forEach { (mins, label) ->
+                                        FilterChip(
+                                            selected = selectedLead == mins,
+                                            onClick = { selectedLead = mins },
+                                            label = { Text(label, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onSetReminder(ch, prog, selectedLead)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.NotificationsNone, contentDescription = null, tint = AccentAmber, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Set Reminder", color = AccentAmber, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }

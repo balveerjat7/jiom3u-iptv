@@ -133,14 +133,15 @@ fun OnlineFreeTvBrowserDialog(
         }
     }
 
-    val activePageUrl = if (selectedSource == FreeTvSource.IPTV_ORG || filterKind == "language") {
-        FreeIptvCatalogClient.IPTV_ORG_PAGE
-    } else {
-        FreeIptvCatalogClient.FREE_CODECS_FINDER_PAGE
+    val activePageUrl = when {
+        filterKind == "language" || selectedSource == FreeTvSource.IPTV_ORG -> FreeIptvCatalogClient.IPTV_ORG_PAGE
+        selectedSource == FreeTvSource.FREE_TV -> FreeIptvCatalogClient.FREE_TV_PAGE
+        else -> FreeIptvCatalogClient.FREE_CODECS_FINDER_PAGE
     }
     val activeSourceCaption = when {
         filterKind == "language" -> "Source: iptv-org live languages ↗"
         selectedSource == FreeTvSource.IPTV_ORG -> "Source: github.com/iptv-org/iptv ↗"
+        selectedSource == FreeTvSource.FREE_TV -> "Source: github.com/Free-TV/IPTV ↗"
         else -> "Source: free-codecs.com/app/iptv-finder/ ↗"
     }
 
@@ -172,7 +173,7 @@ fun OnlineFreeTvBrowserDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Source Switcher: Free-Codecs Verified <-> iptv-org Live
+                // Source Switcher: Free-Codecs | iptv-org | Free-TV
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -180,7 +181,7 @@ fun OnlineFreeTvBrowserDialog(
                         .background(BgElevated)
                         .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
                         .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     FreeTvSource.entries.forEach { src ->
                         val active = selectedSource == src
@@ -192,13 +193,13 @@ fun OnlineFreeTvBrowserDialog(
                                 .clickable(enabled = busyItemId == null) {
                                     selectedSource = src
                                 }
-                                .padding(vertical = 7.dp),
+                                .padding(vertical = 7.dp, horizontal = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                if (src == FreeTvSource.FREE_CODECS) "Free-Codecs Verified" else "iptv-org Live",
+                                src.label,
                                 color = if (active) OnAccent else TextSecondary,
-                                fontSize = 11.5.sp,
+                                fontSize = 11.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1
                             )
@@ -285,6 +286,7 @@ fun OnlineFreeTvBrowserDialog(
                             when {
                                 filterKind == "language" -> "${activeItems.size} live language playlists (via iptv-org)"
                                 selectedSource == FreeTvSource.FREE_CODECS -> "${activeItems.size} live playlists • verified working counts"
+                                selectedSource == FreeTvSource.FREE_TV -> "${activeItems.size} curated country playlists from Free-TV"
                                 else -> "${activeItems.size} live playlists from iptv-org"
                             },
                             color = TextMuted,
@@ -339,6 +341,8 @@ fun OnlineFreeTvBrowserDialog(
                                         val countText = when {
                                             item.kind == "language" && item.workingCount > 0 ->
                                                 "~${item.workingCount} channels • iptv-org"
+                                            item.id.startsWith("ftv_") && item.workingCount > 0 ->
+                                                "~${item.workingCount} channels • Free-TV"
                                             item.workingCount > 0 && item.totalCount > item.workingCount ->
                                                 "${item.workingCount} working / ${item.totalCount} total"
                                             item.workingCount > 0 -> "${item.workingCount} working channels"

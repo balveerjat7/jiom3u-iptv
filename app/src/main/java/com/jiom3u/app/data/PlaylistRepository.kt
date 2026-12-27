@@ -244,6 +244,7 @@ class PlaylistRepository(
         }
 
     private val catalogClient = FreeIptvCatalogClient(httpClient)
+    private val freeEpgConfigClient = FreeEpgConfigClient(httpClient)
 
     suspend fun fetchOnlineFreeCatalog(
         source: com.jiom3u.app.model.FreeTvSource = com.jiom3u.app.model.FreeTvSource.FREE_CODECS,
@@ -284,13 +285,13 @@ class PlaylistRepository(
                     name = item.name,
                     type = PlaylistType.M3U_URL,
                     sourceUrl = loadedUrl,
-                    epgUrl = "",
+                    epgUrl = finalParsed.epgUrl,
                     enabled = true,
                     channelCount = finalParsed.channels.size,
                     lastSyncedAt = System.currentTimeMillis()
                 )
                 db.upsertPlaylist(playlist)
-                db.replaceChannelsForPlaylist(item.id, finalParsed.channels, "")
+                db.replaceChannelsForPlaylist(item.id, finalParsed.channels, finalParsed.epgUrl)
                 refreshFlows()
                 finalParsed.channels.size
             }
@@ -359,7 +360,11 @@ class PlaylistRepository(
                     }
                 }
                 val finalParsed = parsed ?: throw (lastErr ?: IllegalStateException("Refresh failed"))
-                val epgUrl = if (isOnlineManaged) "" else playlist.epgUrl.ifBlank { finalParsed.epgUrl }
+                val epgUrl = if (isOnlineManaged) {
+                    finalParsed.epgUrl.ifBlank { playlist.epgUrl }
+                } else {
+                    playlist.epgUrl.ifBlank { finalParsed.epgUrl }
+                }
                 db.upsertPlaylist(
                     playlist.copy(
                         sourceUrl = loadedUrl,
@@ -444,6 +449,149 @@ class PlaylistRepository(
         return syncXmltvEpg(url)
     }
 
+    /**
+     * Syncs XMLTV EPG for non-Jio (Free/M3U/Xtream) playlists using:
+     * 1) User's custom Free EPG URL (if set in Settings)
+     * 2) Comma-separated url-tvg / x-tvg-url headers from each enabled playlist (US, PK, IN, etc.)
+     * 3) Remote config/sources.json India EPG list (primary mitthu786/tvepg + epgshare01 fallback)
+     *
+     * Matches strictly against loaded non-Jio channels (exact tvg-id OR normalized display-name),
+     * writes in streaming batches to keep RAM low, and never touches JioTV Go `jio:` keys.
+     */
+    suspend fun syncFreePlaylistsEpg(forceRefreshConfig: Boolean = false): Result<Int> =
+        withContext(Dispatchers.IO) {
+            val s = settingsStore.current
+            if (!s.freeEpgEnabled) return@withContext Result.success(0)
+
+            val freePlaylists = _playlists.value.filter { it.enabled && it.type != PlaylistType.JIOTV_GO }
+            val freeChannels = _channels.value.filter { !it.isJioChannel && !it.isHidden }
+            if (freeChannels.isEmpty()) return@withContext Result.success(0)
+
+            val candidateUrls = linkedSetOf<String>()
+            if (s.customFreeEpgUrl.isNotBlank()) {
+                s.customFreeEpgUrl.split(",").map { it.trim() }.filter { it.startsWith("http") }.forEach {
+                    candidateUrls.add(it)
+                }
+            }
+            freePlaylists.forEach { pl ->
+                pl.epgUrl.split(",").map { it.trim() }.filter { it.startsWith("http") }.forEach {
+                    candidateUrls.add(it)
+                }
+            }
+            val indianLangs = setOf("hin", "tam", "tel", "ben", "mar", "pan", "mal", "kan", "guj", "ori", "urd", "bho", "asm")
+            val hasIndianFreeList = freePlaylists.any { pl ->
+                pl.id == "fc_country_in" ||
+                    pl.id == "ftv_india" ||
+                    pl.name.contains("India", ignoreCase = true) ||
+                    indianLangs.any { code -> pl.id == "fc_lang_$code" }
+            }
+            if (hasIndianFreeList || candidateUrls.isEmpty()) {
+                freeEpgConfigClient.fetchIndiaEpgUrls(forceRefresh = forceRefreshConfig).forEach {
+                    candidateUrls.add(it)
+                }
+            }
+
+            if (candidateUrls.isEmpty()) return@withContext Result.success(0)
+
+            // Build lookup maps ONLY for channels the user actually has
+            val exactIds = freeChannels.mapNotNull { it.tvgId.trim().takeIf { id -> id.isNotBlank() } }.toSet()
+            val normNames = freeChannels.mapNotNull { ch ->
+                XmltvParser.normalizeChannelName(ch.name).takeIf { it.length >= 2 }
+            }.toSet()
+
+            xmltvSyncMutex.withLock {
+                var totalInserted = 0
+                var anySucceeded = false
+                var lastErr: Throwable? = null
+                val clearedKeys = HashSet<String>()
+
+                for (url in candidateUrls.take(6)) {
+                    val res = runCatching {
+                        syncMatchedXmltvUrl(url, exactIds, normNames, clearedKeys)
+                    }
+                    res.onSuccess { count ->
+                        anySucceeded = true
+                        totalInserted += count
+                        AppLogger.info("FreeEPG", "Synced $count matched programs from ${url.substringAfterLast('/')}")
+                    }.onFailure { err ->
+                        lastErr = err
+                        AppLogger.warn("FreeEPG", "Skipped ${url.substringAfterLast('/')}: ${err.message}")
+                    }
+                }
+
+                if (anySucceeded) {
+                    _nowPlaying.value = db.getNowPlayingMap()
+                    _nextPlaying.value = db.getNextProgramMap()
+                    _upcomingEpg.value = db.getUpcomingProgramsMap()
+                    Result.success(totalInserted)
+                } else {
+                    Result.failure(lastErr ?: IllegalStateException("No Free EPG sources reachable"))
+                }
+            }
+        }
+
+    private fun syncMatchedXmltvUrl(
+        epgUrl: String,
+        exactIds: Set<String>,
+        normNames: Set<String>,
+        clearedKeys: MutableSet<String>
+    ): Int {
+        val req = Request.Builder()
+            .url(epgUrl.trim())
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) JioM3U/1.21")
+            .get()
+            .build()
+        var inserted = 0
+        // Maps raw XML channel id -> target DB channel keys (exact tvgId and/or "norm:<name>")
+        val targetsByXmlId = HashMap<String, MutableList<String>>()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) error("HTTP ${resp.code}")
+            val body = resp.body ?: error("Empty body")
+            val isGz = epgUrl.endsWith(".gz", ignoreCase = true)
+            val pending = ArrayList<EpgProgram>(600)
+            fun flushPending() {
+                if (pending.isEmpty()) return
+                val keysToClear = pending.map { it.channelKey }.distinct().filter { clearedKeys.add(it) }
+                if (keysToClear.isNotEmpty()) {
+                    db.clearEpgForKeys(keysToClear)
+                }
+                db.insertEpgBatch(pending)
+                inserted += pending.size
+                pending.clear()
+            }
+
+            XmltvParser.parseStream(
+                inputStream = body.byteStream(),
+                isGzipHint = isGz,
+                maxPrograms = 250_000,
+                onChannelName = { xmlId, displayName ->
+                    val norm = XmltvParser.normalizeChannelName(displayName)
+                    if (norm.length >= 2 && norm in normNames) {
+                        val list = targetsByXmlId.getOrPut(xmlId) { ArrayList(2) }
+                        val normKey = "norm:$norm"
+                        if (normKey !in list) list.add(normKey)
+                    }
+                }
+            ) { batch ->
+                for (p in batch) {
+                    val rawKey = p.channelKey
+                    if (rawKey in exactIds) {
+                        pending.add(p)
+                    }
+                    val mapped = targetsByXmlId[rawKey]
+                    if (mapped != null) {
+                        for (tk in mapped) {
+                            pending.add(p.copy(channelKey = tk))
+                        }
+                    }
+                }
+                if (pending.size >= 500) flushPending()
+            }
+            flushPending()
+        }
+        return inserted
+    }
+
     suspend fun fetchJioChannelSchedule(jioChannelId: String, offset: Int = 0): Result<List<EpgProgram>> =
         withContext(Dispatchers.IO) {
             val baseUrl = settingsStore.effectiveJioBaseUrl()
@@ -497,26 +645,30 @@ class PlaylistRepository(
         }
     }
 
-    fun getCurrentProgramFor(channel: Channel, map: Map<String, EpgProgram> = _nowPlaying.value): EpgProgram? {
+    private fun lookupKeysFor(channel: Channel): List<String> = buildList {
         if (channel.isJioChannel) {
-            map["jio:${channel.jioChannelId}"]?.let { return it }
-            map[channel.jioChannelId]?.let { return it }
+            // Live-prefetched key takes precedence on overlaps
+            add("jio:${channel.jioChannelId}")
+            add(channel.jioChannelId)
         }
-        if (channel.tvgId.isNotBlank()) {
-            map[channel.tvgId]?.let { return it }
+        if (channel.tvgId.isNotBlank()) add(channel.tvgId)
+        add(channel.name)
+        val norm = XmltvParser.normalizeChannelName(channel.name)
+        if (norm.length >= 2) add("norm:$norm")
+    }
+
+    fun getCurrentProgramFor(channel: Channel, map: Map<String, EpgProgram> = _nowPlaying.value): EpgProgram? {
+        for (k in lookupKeysFor(channel)) {
+            map[k]?.let { return it }
         }
-        return map[channel.name]
+        return null
     }
 
     fun getNextProgramFor(channel: Channel, map: Map<String, EpgProgram> = _nextPlaying.value): EpgProgram? {
-        if (channel.isJioChannel) {
-            map["jio:${channel.jioChannelId}"]?.let { return it }
-            map[channel.jioChannelId]?.let { return it }
+        for (k in lookupKeysFor(channel)) {
+            map[k]?.let { return it }
         }
-        if (channel.tvgId.isNotBlank()) {
-            map[channel.tvgId]?.let { return it }
-        }
-        return map[channel.name]
+        return null
     }
 
     fun getUpcomingProgramsFor(
@@ -525,15 +677,7 @@ class PlaylistRepository(
         nowMs: Long = System.currentTimeMillis()
     ): List<EpgProgram> {
         val accepted = mutableListOf<EpgProgram>()
-        val keys = buildList {
-            if (channel.isJioChannel) {
-                // Add live-prefetched key first so it takes precedence on overlaps
-                add("jio:${channel.jioChannelId}")
-                add(channel.jioChannelId)
-            }
-            if (channel.tvgId.isNotBlank()) add(channel.tvgId)
-            add(channel.name)
-        }
+        val keys = lookupKeysFor(channel)
         val minOverlapMs = 2 * 60_000L
         for (k in keys) {
             val list = map[k]?.filter { it.endMs > nowMs }?.sortedBy { it.startMs } ?: continue
@@ -553,15 +697,7 @@ class PlaylistRepository(
     }
 
     fun getCachedScheduleFor(channel: Channel, fromMs: Long, toMs: Long): List<EpgProgram> {
-        val keys = buildList {
-            if (channel.isJioChannel) {
-                add("jio:${channel.jioChannelId}")
-                add(channel.jioChannelId)
-            }
-            if (channel.tvgId.isNotBlank()) add(channel.tvgId)
-            add(channel.name)
-        }
-        for (k in keys) {
+        for (k in lookupKeysFor(channel)) {
             val list = db.getProgramsForKey(k, fromMs, toMs)
             if (list.isNotEmpty()) return list
         }

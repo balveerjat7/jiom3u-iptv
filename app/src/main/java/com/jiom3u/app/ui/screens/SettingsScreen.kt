@@ -99,11 +99,13 @@ fun SettingsScreen(
     onOpenSetup: () -> Unit = {},
     reminders: List<com.jiom3u.app.model.ProgramReminder> = emptyList(),
     onCancelReminder: (String) -> Unit = {},
-    onClearAllReminders: () -> Unit = {}
+    onClearAllReminders: () -> Unit = {},
+    onSyncFreeEpg: () -> Unit = {}
 ) {
     var remoteUrlDraft by remember(settings.jioRemoteServerUrl) { mutableStateOf(settings.jioRemoteServerUrl) }
     var portDraft by remember(settings.jioPort) { mutableStateOf(settings.jioPort.toString()) }
     var uaDraft by remember(settings.customUserAgent) { mutableStateOf(settings.customUserAgent) }
+    var freeEpgUrlDraft by remember(settings.customFreeEpgUrl) { mutableStateOf(settings.customFreeEpgUrl) }
     var showPinDialog by remember { mutableStateOf(false) }
     var showPublicLanWarning by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
@@ -359,6 +361,41 @@ fun SettingsScreen(
                     onClick = { onUpdateSettings { it.copy(customUserAgent = uaDraft.trim()) } },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Save User-Agent") }
+            }
+        }
+
+        // Free Playlist EPG Section
+        item {
+            SectionCard("Free Playlist EPG (Guide)") {
+                SwitchRow(
+                    title = "Enable Free TV EPG",
+                    subtitle = "India uses mitthu786/tvepg (+ epgshare01 fallback); other countries use each playlist's url-tvg header",
+                    checked = settings.freeEpgEnabled,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(freeEpgEnabled = v) } }
+                )
+                OutlinedTextField(
+                    value = freeEpgUrlDraft,
+                    onValueChange = { freeEpgUrlDraft = it },
+                    label = { Text("Custom Free EPG URL (optional)") },
+                    placeholder = { Text("https://.../epg.xml.gz") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { onUpdateSettings { it.copy(customFreeEpgUrl = freeEpgUrlDraft.trim()) } },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Save URL") }
+                    Button(
+                        onClick = {
+                            onUpdateSettings { it.copy(customFreeEpgUrl = freeEpgUrlDraft.trim()) }
+                            onSyncFreeEpg()
+                        },
+                        enabled = settings.freeEpgEnabled,
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentCyan),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Sync EPG", color = OnAccent, fontWeight = FontWeight.Bold) }
+                }
             }
         }
 

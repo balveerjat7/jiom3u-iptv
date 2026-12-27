@@ -20,8 +20,8 @@ android {
         applicationId = "com.jiom3u.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.20.1"
+        versionCode = 28
+        versionName = "1.21.0"
     }
 
     splits {

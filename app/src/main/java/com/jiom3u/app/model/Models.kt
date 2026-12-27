@@ -143,6 +143,8 @@ data class AppSettings(
     val defaultAspectRatio: AspectRatioMode = AspectRatioMode.FIT,
     val autoReconnect: Boolean = true,
     val autoResumeLastChannel: Boolean = false,
+    val freeEpgEnabled: Boolean = true,
+    val customFreeEpgUrl: String = "",
     val customUserAgent: String = "",
     val preferGridView: Boolean = false,
     val pinLockEnabled: Boolean = false,
@@ -157,7 +159,8 @@ data class AppSettings(
 @Serializable
 enum class FreeTvSource(val label: String) {
     FREE_CODECS("Free-Codecs"),
-    IPTV_ORG("iptv-org")
+    IPTV_ORG("iptv-org"),
+    FREE_TV("Free-TV")
 }
 
 @Serializable

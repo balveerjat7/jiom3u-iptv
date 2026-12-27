@@ -24,7 +24,8 @@ class ProgramReminderReceiver : BroadcastReceiver() {
             ?: ProgramReminderManager(context.applicationContext)
 
         when (action) {
-            Intent.ACTION_BOOT_COMPLETED -> {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 manager.rescheduleAllAfterBoot()
             }
             ProgramReminderManager.ACTION_SHOW_REMINDER -> {

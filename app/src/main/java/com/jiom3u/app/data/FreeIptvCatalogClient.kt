@@ -26,11 +26,15 @@ class FreeIptvCatalogClient(
     private var cachedIptvOrg: List<OnlineIptvList>? = null
 
     @Volatile
+    private var cachedFreeTv: List<OnlineIptvList>? = null
+
+    @Volatile
     private var cachedLanguages: List<OnlineIptvList>? = null
 
     /**
-     * Fetches the live catalog for either Free-Codecs IPTV Finder (verified working counts)
-     * or iptv-org live API (Countries, Categories, and 200+ Languages).
+     * Fetches the live catalog for Free-Codecs IPTV Finder (verified working counts),
+     * iptv-org live API (Countries, Categories, and 200+ Languages),
+     * or Free-TV/IPTV curated country playlists.
      * Always falls back cleanly if the preferred source is unreachable.
      */
     suspend fun fetchLiveCatalog(
@@ -59,6 +63,21 @@ class FreeIptvCatalogClient(
                 if (primary.isSuccess && !primary.getOrNull().isNullOrEmpty()) {
                     val list = primary.getOrThrow()
                     cachedIptvOrg = list
+                    return@withContext Result.success(list)
+                }
+                val fallback = runCatching { fetchFromFreeCodecs() }
+                if (fallback.isSuccess && !fallback.getOrNull().isNullOrEmpty()) {
+                    cachedFreeCodecs = fallback.getOrThrow()
+                    return@withContext fallback
+                }
+                primary.exceptionOrNull()?.let { Result.failure(it) } ?: fallback
+            }
+            FreeTvSource.FREE_TV -> {
+                if (!forceRefresh) cachedFreeTv?.let { return@withContext Result.success(it) }
+                val primary = runCatching { fetchFromFreeTv() }
+                if (primary.isSuccess && !primary.getOrNull().isNullOrEmpty()) {
+                    val list = primary.getOrThrow()
+                    cachedFreeTv = list
                     return@withContext Result.success(list)
                 }
                 val fallback = runCatching { fetchFromFreeCodecs() }
@@ -293,6 +312,48 @@ class FreeIptvCatalogClient(
         )
     }
 
+    private fun fetchFromFreeTv(): List<OnlineIptvList> {
+        val req = Request.Builder()
+            .url(FREE_TV_API_PLAYLISTS_URL)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/vnd.github+json")
+            .get()
+            .build()
+        val result = mutableListOf<OnlineIptvList>()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) error("Free-TV HTTP ${resp.code}")
+            val arr = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonArray
+            arr.forEach { el ->
+                val o = el.jsonObject
+                val fileName = o["name"]?.jsonPrimitive?.content ?: return@forEach
+                if (!fileName.startsWith("playlist_") || !fileName.endsWith(".m3u8")) return@forEach
+                val slug = fileName.removePrefix("playlist_").removeSuffix(".m3u8")
+                val sizeBytes = o["size"]?.jsonPrimitive?.intOrNull ?: 0
+                if (sizeBytes < 80) return@forEach
+                val pretty = slug.split("_")
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ") { part -> part.replaceFirstChar { it.titlecase(Locale.ROOT) } }
+                val estChannels = (sizeBytes / 240).coerceAtLeast(1)
+                result.add(
+                    OnlineIptvList(
+                        id = "ftv_$slug",
+                        name = "$pretty TV",
+                        kind = "country",
+                        code = slug,
+                        url = "$FREE_TV_RAW_BASE/$fileName",
+                        fallbackUrl = "",
+                        workingCount = estChannels,
+                        sourceLabel = "Free-TV curated"
+                    )
+                )
+            }
+        }
+        return result.sortedWith(
+            compareByDescending<OnlineIptvList> { it.code == "india" }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+        )
+    }
+
     private fun countryDisplayName(code: String): String {
         val iso = if (code.equals("uk", ignoreCase = true)) "GB" else code.uppercase(Locale.ROOT)
         val display = Locale.Builder().setRegion(iso).build().getDisplayCountry(Locale.ENGLISH)
@@ -302,12 +363,15 @@ class FreeIptvCatalogClient(
     companion object {
         const val FREE_CODECS_FINDER_PAGE = "https://www.free-codecs.com/app/iptv-finder/"
         const val IPTV_ORG_PAGE = "https://github.com/iptv-org/iptv"
+        const val FREE_TV_PAGE = "https://github.com/Free-TV/IPTV"
         const val FREE_CODECS_SUMMARY_URL = "https://www.free-codecs.com/app/iptv-finder/data/summary.json"
         const val FREE_CODECS_READY_BASE = "https://www.free-codecs.com/app/iptv-finder/data/ready"
         const val IPTV_ORG_BASE = "https://iptv-org.github.io/iptv"
         const val IPTV_ORG_API = "https://iptv-org.github.io/api"
         private const val IPTV_ORG_GH_LANGUAGES_URL = "https://api.github.com/repos/iptv-org/iptv/contents/languages?ref=gh-pages"
+        private const val FREE_TV_API_PLAYLISTS_URL = "https://api.github.com/repos/Free-TV/IPTV/contents/playlists"
+        private const val FREE_TV_RAW_BASE = "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists"
         const val DEFAULT_INDIA_VERIFIED_ID = "fc_country_in"
-        private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) JioM3U/1.11"
+        private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) JioM3U/1.21"
     }
 }

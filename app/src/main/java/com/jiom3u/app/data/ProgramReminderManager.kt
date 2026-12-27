@@ -48,6 +48,9 @@ class ProgramReminderManager(private val context: Context) {
         leadMinutes: Int = 5,
         nowMs: Long = System.currentTimeMillis()
     ): Result<ProgramReminder> = runCatching {
+        if (!hasNotificationPermission(context)) {
+            error(NOTIFICATION_PERMISSION_ERROR)
+        }
         if (program.endMs <= nowMs) {
             error("This show has already ended")
         }
@@ -180,6 +183,36 @@ class ProgramReminderManager(private val context: Context) {
         const val ACTION_SHOW_REMINDER = "com.jiom3u.app.action.SHOW_PROGRAM_REMINDER"
         const val EXTRA_REMINDER_ID = "extra_reminder_id"
         const val EXTRA_REMINDER_CHANNEL_ID = "extra_reminder_channel_id"
+        const val NOTIFICATION_PERMISSION_ERROR =
+            "Notifications are disabled. Allow notifications in App Settings to receive program reminders."
+
+        fun hasNotificationPermission(context: Context): Boolean {
+            if (!androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                return false
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                return androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.POST_NOTIFICATIONS
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+            return true
+        }
+
+        fun openAppNotificationSettings(context: Context) {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+            } else {
+                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = android.net.Uri.parse("package:${context.packageName}")
+                }
+            }.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(intent) }
+        }
 
         fun buildReminderId(channelId: String, startMs: Long): String = "${channelId}_${startMs}"
 
