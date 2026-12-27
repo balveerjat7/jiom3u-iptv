@@ -550,7 +550,12 @@ class MainActivity : ComponentActivity() {
                                     onCancelReminder = { id -> viewModel.cancelProgramReminder(id) },
                                     onClearAllReminders = { viewModel.clearAllReminders() },
                                     onSyncFreeEpg = { viewModel.syncFreeEpg() },
-                                    networkKind = networkKind
+                                    networkKind = networkKind,
+                                    hasXtreamPlaylists = playlists.any { it.type == com.jiom3u.app.model.PlaylistType.XTREAM },
+                                    onExportBackup = { uri, includePass, encPass -> viewModel.exportBackupToUri(uri, includePass, encPass) },
+                                    onReadBackupText = { uri -> viewModel.readBackupTextFromUri(uri) },
+                                    onApplyBackupRestore = { payload, replace -> viewModel.applyBackupRestore(payload, replace) },
+                                    onNotify = { viewModel.emitMessage(it) }
                                 )
                             }
                         }

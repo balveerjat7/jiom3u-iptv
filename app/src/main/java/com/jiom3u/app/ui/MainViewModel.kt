@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jiom3u.app.JioM3UApp
+import com.jiom3u.app.data.AppLogger
+import com.jiom3u.app.data.BackupManager
+import com.jiom3u.app.data.BackupPayload
+import com.jiom3u.app.data.BackupSummary
 import com.jiom3u.app.data.DeadChannelChecker
 import com.jiom3u.app.data.DeadChannelResult
 import com.jiom3u.app.model.AppSettings
@@ -1033,5 +1037,98 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val dayStart = now + dayOffset * 86_400_000L - 12 * 3_600_000L
         val dayEnd = now + (dayOffset + 1) * 86_400_000L
         return repository.getCachedScheduleFor(channel, dayStart, dayEnd)
+    }
+
+    suspend fun exportBackupToUri(
+        uri: Uri,
+        includeXtreamPasswords: Boolean,
+        encryptionPassword: String?
+    ): Result<BackupSummary> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val (pls, edits) = repository.getBackupSnapshot()
+            val payload = BackupManager.buildPayload(
+                appVersion = com.jiom3u.app.BuildConfig.VERSION_NAME,
+                playlists = pls,
+                edits = edits,
+                settings = settingsStore.current,
+                reminders = reminderManager.reminders.value,
+                includeXtreamPasswords = includeXtreamPasswords
+            )
+            val text = BackupManager.exportToText(payload, encryptionPassword = encryptionPassword)
+            getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: error("Could not open backup destination")
+            val summary = BackupManager.summarize(payload)
+            AppLogger.info(
+                "Backup",
+                "Exported backup playlists=${summary.playlistCount} favs=${summary.favoriteCount} edits=${summary.editCount} encrypted=${!encryptionPassword.isNullOrEmpty()}"
+            )
+            summary
+        }.onFailure { err ->
+            AppLogger.error("Backup", "Export failed", err)
+        }
+    }
+
+    suspend fun readBackupTextFromUri(uri: Uri): Result<String> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                getApplication<Application>().contentResolver.openInputStream(uri)?.use { inp ->
+                    inp.bufferedReader(Charsets.UTF_8).readText()
+                } ?: error("Could not read selected backup file")
+            }
+        }
+
+    fun applyBackupRestore(payload: BackupPayload, replaceExisting: Boolean) {
+        viewModelScope.launch {
+            runCatching {
+                val summary = BackupManager.summarize(payload)
+                val toSync = repository.applyBackupMetadata(
+                    playlists = payload.playlists,
+                    edits = payload.channelEdits.map { it.toChannelEdit() },
+                    replaceExisting = replaceExisting
+                )
+                // Preserve existing local PIN lock so restoring doesn't silently turn off a user's current PIN.
+                val cur = settingsStore.current
+                settingsStore.update {
+                    payload.settings.copy(
+                        pinLockEnabled = cur.pinLockEnabled,
+                        pinHash = cur.pinHash,
+                        hasCompletedSetup = true,
+                        selectedPlaylistFilter = "ALL"
+                    )
+                }
+                val restoredReminders = reminderManager.restoreReminders(
+                    incoming = payload.reminders,
+                    replaceExisting = replaceExisting
+                )
+
+                var synced = 0
+                var failed = 0
+                toSync.forEach { pl ->
+                    repository.refreshPlaylist(pl)
+                        .onSuccess { synced++ }
+                        .onFailure { failed++ }
+                }
+
+                val parts = mutableListOf<String>()
+                parts.add("${summary.favoriteCount} favorites, ${summary.editCount} edits")
+                if (restoredReminders > 0) parts.add("$restoredReminders reminders")
+                if (toSync.isNotEmpty()) parts.add("$synced/${toSync.size} playlists synced")
+                if (summary.jioEditCount > 0 && !serverStatus.value.isLoggedIn) {
+                    parts.add("Login to JioTV OTP & sync to restore Jio channels")
+                } else if (summary.xtreamWithoutPasswordCount > 0) {
+                    parts.add("Re-enter password for ${summary.xtreamWithoutPasswordCount} Xtream list(s)")
+                } else if (failed > 0) {
+                    parts.add("$failed playlist(s) failed to sync")
+                }
+                val msg = "Restored: " + parts.joinToString(" • ")
+                AppLogger.info("Backup", msg)
+                emitMessage(msg)
+            }.onFailure { err ->
+                AppLogger.error("Backup", "Restore failed", err)
+                emitMessage("Restore failed: ${err.message}")
+            }
+        }
     }
 }

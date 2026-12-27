@@ -764,6 +764,50 @@ class PlaylistRepository(
         refreshFlows()
     }
 
+    suspend fun getBackupSnapshot(): Pair<List<Playlist>, List<ChannelEdit>> = withContext(Dispatchers.IO) {
+        db.getPlaylists() to db.getAllEditsList()
+    }
+
+    suspend fun applyBackupMetadata(
+        playlists: List<Playlist>,
+        edits: List<ChannelEdit>,
+        replaceExisting: Boolean
+    ): List<Playlist> = withContext(Dispatchers.IO) {
+        if (replaceExisting) {
+            db.clearExternalPlaylistsAndChannels()
+        }
+        val toSync = mutableListOf<Playlist>()
+        playlists.forEach { pl ->
+            if (pl.id == JIO_PLAYLIST_ID || pl.type == PlaylistType.JIOTV_GO) {
+                ensureDefaultJioPlaylist()
+                val existingJio = db.getPlaylists().firstOrNull { it.id == JIO_PLAYLIST_ID }
+                if (existingJio != null) {
+                    db.upsertPlaylist(existingJio.copy(enabled = pl.enabled))
+                }
+            } else {
+                // Keep existing Xtream password during Merge if backup omitted password.
+                val existing = db.getPlaylists().firstOrNull { it.id == pl.id }
+                val finalPass = if (pl.type == PlaylistType.XTREAM && pl.xtreamPassword.isBlank() && existing != null) {
+                    existing.xtreamPassword
+                } else {
+                    pl.xtreamPassword
+                }
+                val saved = pl.copy(
+                    xtreamPassword = finalPass,
+                    channelCount = existing?.channelCount ?: 0,
+                    lastSyncedAt = existing?.lastSyncedAt ?: 0L
+                )
+                db.upsertPlaylist(saved)
+                if (saved.enabled && (saved.type == PlaylistType.M3U_URL || (saved.type == PlaylistType.XTREAM && saved.xtreamPassword.isNotBlank()))) {
+                    toSync.add(saved)
+                }
+            }
+        }
+        db.saveEditsBatch(edits, replaceExisting = replaceExisting)
+        refreshFlows()
+        toSync
+    }
+
     suspend fun refreshNowPlaying() = withContext(Dispatchers.IO) {
         _nowPlaying.value = db.getNowPlayingMap()
         _nextPlaying.value = db.getNextProgramMap()

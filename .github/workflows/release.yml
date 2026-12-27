@@ -268,6 +268,116 @@ jobs:
             git push origin main
           fi
 
+      - name: Publish release to Telegram channel
+        if: success()
+        continue-on-error: true
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RELEASE_TAG: ${{ steps.prep.outputs.tag }}
+        run: |
+          if [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ]; then
+            echo "Telegram secrets not configured — skipping Telegram publish."
+            exit 0
+          fi
+
+          python3 - << 'PYEOF'
+          import html, json, os, pathlib, subprocess, sys
+
+          token = os.environ["TG_BOT_TOKEN"].strip()
+          chat_id = os.environ["TG_CHAT_ID"].strip()
+          tag = os.environ["RELEASE_TAG"].strip()
+          manifest = json.loads(pathlib.Path("/tmp/latest.json").read_text())
+
+          ver = manifest["versionName"]
+          build = manifest["versionCode"]
+          notes = html.escape(manifest.get("notes", f"Release {tag}"))
+          rel_url = manifest["releaseUrl"]
+          univ_url = manifest["apkUrl"]
+          univ_mb = manifest["sizeBytes"] / (1024 * 1024)
+          abi = manifest.get("abiApks", {})
+          arm64 = abi.get("arm64-v8a")
+          armv7 = abi.get("armeabi-v7a")
+
+          lines = [
+              f"🚀 <b>JioM3U IPTV v{html.escape(ver)}</b> (Build {build})",
+              "",
+              "<b>What's New:</b>",
+              f"{notes}",
+              "",
+              "<b>Direct Downloads:</b>",
+          ]
+          if arm64:
+              lines.append(f"• <b>arm64-v8a (Recommended):</b> {arm64['sizeBytes']/(1024*1024):.1f} MB")
+          if armv7:
+              lines.append(f"• <b>armeabi-v7a (32-bit):</b> {armv7['sizeBytes']/(1024*1024):.1f} MB")
+          lines.append(f"• <b>Universal APK:</b> {univ_mb:.1f} MB")
+          lines += [
+              "",
+              "💡 <i>Existing users can also update inside Settings → Check for Updates.</i>",
+          ]
+          text = "\n".join(lines)
+
+          rows = []
+          if arm64 and armv7:
+              rows.append([
+                  {"text": "⬇️ arm64-v8a (Best)", "url": arm64["apkUrl"]},
+                  {"text": "⬇️ armeabi-v7a", "url": armv7["apkUrl"]},
+              ])
+          elif arm64:
+              rows.append([{"text": "⬇️ arm64-v8a APK", "url": arm64["apkUrl"]}])
+          rows.append([
+              {"text": "📦 Universal APK", "url": univ_url},
+              {"text": "📋 Release Notes", "url": rel_url},
+          ])
+          rows.append([
+              {"text": "💬 Telegram Support Group", "url": "https://t.me/jiom3u_iptv"},
+          ])
+
+          base_api = f"https://api.telegram.org/bot{token}"
+          msg_payload = json.dumps({
+              "chat_id": chat_id,
+              "text": text,
+              "parse_mode": "HTML",
+              "disable_web_page_preview": True,
+              "reply_markup": {"inline_keyboard": rows},
+          })
+
+          resp = subprocess.check_output([
+              "curl", "-sS", "-X", "POST", f"{base_api}/sendMessage",
+              "-H", "Content-Type: application/json",
+              "-d", msg_payload,
+          ]).decode("utf-8", errors="replace")
+          res_json = json.loads(resp)
+          if not res_json.get("ok"):
+              print("Telegram sendMessage failed:", res_json.get("description", "unknown error"), file=sys.stderr)
+              sys.exit(1)
+          print("Telegram release announcement posted successfully.")
+
+          uploads = [
+              (f"dist/JioM3U-IPTV-{tag}-arm64-v8a.apk", f"📱 JioM3U IPTV {tag} (arm64-v8a) — Recommended for most Android phones"),
+              (f"dist/JioM3U-IPTV-{tag}-armeabi-v7a.apk", f"📱 JioM3U IPTV {tag} (armeabi-v7a) — Older 32-bit Android phones"),
+              (f"dist/JioM3U-IPTV-{tag}.apk", f"📦 JioM3U IPTV {tag} (Universal) — Works on all Android devices"),
+          ]
+          for path, caption in uploads:
+              p = pathlib.Path(path)
+              if not p.is_file():
+                  print(f"Skipping missing APK: {path}")
+                  continue
+              doc_resp = subprocess.check_output([
+                  "curl", "-sS", "-X", "POST", f"{base_api}/sendDocument",
+                  "-F", f"chat_id={chat_id}",
+                  "-F", f"document=@{path}",
+                  "-F", f"caption={caption}",
+              ]).decode("utf-8", errors="replace")
+              doc_json = json.loads(doc_resp)
+              if doc_json.get("ok"):
+                  print(f"Uploaded {p.name} to Telegram channel.")
+              else:
+                  print(f"Failed uploading {p.name}: {doc_json.get('description', 'unknown error')}", file=sys.stderr)
+                  sys.exit(1)
+          PYEOF
+
       - name: Cleanup signing files
         if: always()
         run: rm -f app/release.jks keystore.properties

@@ -397,15 +397,72 @@ fun SetupScreen(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(BgCard)
-                                    .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    .border(1.dp, AccentCyan.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("Want JioTV or your own playlist?", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(AccentCyan.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Join Our Community & Support", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("Get updates, free tips & fast help anytime", color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = { runCatching { uriHandler.openUri(AppLinks.TELEGRAM_SUPPORT_URL) } },
+                                        colors = ButtonDefaults.buttonColors(containerColor = AccentCyan),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f).height(38.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = OnAccent, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("Join Telegram", color = OnAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { runCatching { uriHandler.openUri(AppLinks.GITHUB_REPO_URL) } },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f).height(38.dp)
+                                    ) {
+                                        Icon(Icons.Default.Code, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("GitHub", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(BgCard)
+                                    .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text("Want JioTV or your own playlist?", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                                 Text(
                                     "Tap \"Next Step\" to connect JioTV OTP Login, M3U URL, Local File, or Xtream Codes.",
                                     color = TextMuted,
-                                    fontSize = 12.sp
+                                    fontSize = 11.5.sp
                                 )
                             }
                         }

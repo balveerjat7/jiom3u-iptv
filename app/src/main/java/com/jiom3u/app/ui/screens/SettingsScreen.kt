@@ -1,7 +1,10 @@
 package com.jiom3u.app.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,12 +30,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -51,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,14 +65,22 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jiom3u.app.BuildConfig
 import com.jiom3u.app.data.AppLogger
+import com.jiom3u.app.data.BackupManager
+import com.jiom3u.app.data.BackupPayload
+import com.jiom3u.app.data.BackupSummary
 import com.jiom3u.app.data.UpdateInfo
 import com.jiom3u.app.model.AppLinks
 import com.jiom3u.app.model.AppSettings
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.jiom3u.app.model.AppThemeMode
 import com.jiom3u.app.model.AspectRatioMode
 import com.jiom3u.app.model.Channel
@@ -108,7 +120,12 @@ fun SettingsScreen(
     onCancelReminder: (String) -> Unit = {},
     onClearAllReminders: () -> Unit = {},
     onSyncFreeEpg: () -> Unit = {},
-    networkKind: com.jiom3u.app.data.NetworkKind = com.jiom3u.app.data.NetworkKind.OTHER
+    networkKind: com.jiom3u.app.data.NetworkKind = com.jiom3u.app.data.NetworkKind.OTHER,
+    hasXtreamPlaylists: Boolean = false,
+    onExportBackup: suspend (Uri, Boolean, String?) -> Result<BackupSummary> = { _, _, _ -> Result.failure(UnsupportedOperationException()) },
+    onReadBackupText: suspend (Uri) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
+    onApplyBackupRestore: (BackupPayload, Boolean) -> Unit = { _, _ -> },
+    onNotify: (String) -> Unit = {}
 ) {
     var remoteUrlDraft by remember(settings.jioRemoteServerUrl) { mutableStateOf(settings.jioRemoteServerUrl) }
     var portDraft by remember(settings.jioPort) { mutableStateOf(settings.jioPort.toString()) }
@@ -120,6 +137,69 @@ fun SettingsScreen(
     var showLogsDialog by remember { mutableStateOf(false) }
     var logsVersion by remember { mutableIntStateOf(0) }
     var copiedFeedback by remember { mutableStateOf(false) }
+
+    // Backup & Restore state
+    val scope = rememberCoroutineScope()
+    var includeXtreamPasswords by remember { mutableStateOf(false) }
+    var pendingExportPassword by remember { mutableStateOf<String?>(null) }
+    var showExportPasswordDialog by remember { mutableStateOf(false) }
+    var exportPassDraft by remember { mutableStateOf("") }
+    var exportPassConfirm by remember { mutableStateOf("") }
+    var exportPassError by remember { mutableStateOf<String?>(null) }
+    var isBackupBusy by remember { mutableStateOf(false) }
+
+    var pendingEncryptedRaw by remember { mutableStateOf<String?>(null) }
+    var decryptPassDraft by remember { mutableStateOf("") }
+    var decryptPassError by remember { mutableStateOf<String?>(null) }
+    var pendingRestorePayload by remember { mutableStateOf<BackupPayload?>(null) }
+    var restoreReplaceMode by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            val encPass = pendingExportPassword
+            val includePass = !encPass.isNullOrEmpty() && includeXtreamPasswords
+            scope.launch {
+                isBackupBusy = true
+                onExportBackup(uri, includePass, encPass)
+                    .onSuccess { s ->
+                        val kind = if (includePass) "encrypted backup" else "safe JSON backup"
+                        onNotify("Saved $kind (${s.favoriteCount} favorites, ${s.playlistCount} playlists)")
+                    }
+                    .onFailure { onNotify("Backup failed: ${it.message}") }
+                pendingExportPassword = null
+                isBackupBusy = false
+            }
+        } else {
+            pendingExportPassword = null
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isBackupBusy = true
+                onReadBackupText(uri)
+                    .onSuccess { raw ->
+                        if (BackupManager.isEncrypted(raw)) {
+                            decryptPassDraft = ""
+                            decryptPassError = null
+                            pendingEncryptedRaw = raw
+                        } else {
+                            BackupManager.decodeBackup(raw)
+                                .onSuccess { pendingRestorePayload = it; restoreReplaceMode = false }
+                                .onFailure { onNotify("Invalid backup: ${it.message}") }
+                        }
+                    }
+                    .onFailure { onNotify("Could not read file: ${it.message}") }
+                isBackupBusy = false
+            }
+        }
+    }
+
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
@@ -523,6 +603,61 @@ fun SettingsScreen(
             }
         }
 
+        // Backup & Restore Section
+        item {
+            SectionCard("Backup & Restore") {
+                Text(
+                    "Save Favorites, playlists, edits, settings & reminders so switching phones is effortless. JioTV login tokens stay strictly on your device (1-time OTP login on a new phone).",
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                    lineHeight = 14.5.sp
+                )
+                if (hasXtreamPlaylists) {
+                    SwitchRow(
+                        title = "Include Xtream passwords",
+                        subtitle = if (includeXtreamPasswords) {
+                            "Encrypted with a backup password (.jiom3ubak)"
+                        } else {
+                            "OFF = safe plain JSON (passwords left blank)"
+                        },
+                        checked = includeXtreamPasswords,
+                        onCheckedChange = { includeXtreamPasswords = it }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        enabled = !isBackupBusy,
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = OnAccent),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (hasXtreamPlaylists && includeXtreamPasswords) {
+                                exportPassDraft = ""
+                                exportPassConfirm = ""
+                                exportPassError = null
+                                showExportPasswordDialog = true
+                            } else {
+                                pendingExportPassword = null
+                                val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+                                exportLauncher.launch("jiom3u-backup-$stamp.json")
+                            }
+                        }
+                    ) {
+                        Text(if (isBackupBusy) "Working..." else "Export Backup", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        enabled = !isBackupBusy,
+                        modifier = Modifier.weight(1f),
+                        onClick = { importLauncher.launch(arrayOf("*/*")) }
+                    ) {
+                        Text("Restore Backup", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+
         // Security Section (PIN Lock like m3u-ip.tv)
         item {
             SectionCard("Privacy & PIN Lock") {
@@ -741,7 +876,7 @@ fun SettingsScreen(
                         Text("Telegram Support Group", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text("t.me/jiom3u_iptv • Help, feedback & updates", color = TextMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(Icons.Default.OpenInNew, contentDescription = "Open Telegram", tint = AccentCyan, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open Telegram", tint = AccentCyan, modifier = Modifier.size(16.dp))
                 }
 
                 Row(
@@ -768,7 +903,7 @@ fun SettingsScreen(
                         Text("GitHub Repository", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text("github.com/balveerjat7/jiom3u-iptv", color = TextMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(Icons.Default.OpenInNew, contentDescription = "Open GitHub", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open GitHub", tint = TextSecondary, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -862,6 +997,198 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showPublicLanWarning = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    if (showExportPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { showExportPasswordDialog = false },
+            containerColor = BgCard,
+            title = { Text("Encrypt Backup", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Set a password to protect your Xtream credentials using AES-256 encryption. You will need this exact password to restore.",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
+                    OutlinedTextField(
+                        value = exportPassDraft,
+                        onValueChange = { exportPassDraft = it; exportPassError = null },
+                        label = { Text("Backup Password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = exportPassConfirm,
+                        onValueChange = { exportPassConfirm = it; exportPassError = null },
+                        label = { Text("Confirm Password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (exportPassError != null) {
+                        Text(exportPassError!!, color = AccentLive, fontSize = 11.5.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = OnAccent),
+                    onClick = {
+                        when {
+                            exportPassDraft.length < 4 -> exportPassError = "Use at least 4 characters"
+                            exportPassDraft != exportPassConfirm -> exportPassError = "Passwords do not match"
+                            else -> {
+                                pendingExportPassword = exportPassDraft
+                                showExportPasswordDialog = false
+                                val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+                                exportLauncher.launch("jiom3u-backup-$stamp.jiom3ubak")
+                            }
+                        }
+                    }
+                ) {
+                    Text("Choose File", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExportPasswordDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    pendingEncryptedRaw?.let { encryptedText ->
+        AlertDialog(
+            onDismissRequest = { pendingEncryptedRaw = null },
+            containerColor = BgCard,
+            title = { Text("Unlock Encrypted Backup", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Enter the password used when this backup was created.",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = decryptPassDraft,
+                        onValueChange = { decryptPassDraft = it; decryptPassError = null },
+                        label = { Text("Backup Password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (decryptPassError != null) {
+                        Text(decryptPassError!!, color = AccentLive, fontSize = 11.5.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = OnAccent),
+                    onClick = {
+                        BackupManager.decodeBackup(encryptedText, password = decryptPassDraft)
+                            .onSuccess { decoded ->
+                                pendingEncryptedRaw = null
+                                pendingRestorePayload = decoded
+                                restoreReplaceMode = false
+                            }
+                            .onFailure { err ->
+                                decryptPassError = err.message ?: "Wrong password"
+                            }
+                    }
+                ) {
+                    Text("Unlock", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingEncryptedRaw = null }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    pendingRestorePayload?.let { payload ->
+        val summary = remember(payload) { BackupManager.summarize(payload) }
+        val dateText = remember(summary.exportedAtMs) {
+            if (summary.exportedAtMs > 0L) {
+                SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.getDefault()).format(Date(summary.exportedAtMs))
+            } else {
+                "Unknown date"
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { pendingRestorePayload = null },
+            containerColor = BgCard,
+            title = { Text("Restore Backup?", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "From v${summary.appVersion.ifBlank { "?" }} • $dateText",
+                        color = AccentCyan,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        "• ${summary.playlistCount} playlist(s)\n" +
+                            "• ${summary.favoriteCount} favorite(s)\n" +
+                            "• ${summary.editCount} channel edit(s)\n" +
+                            "• ${summary.reminderCount} upcoming reminder(s)\n" +
+                            "• App settings (current PIN lock preserved)",
+                        color = TextPrimary,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp
+                    )
+                    if (summary.jioEditCount > 0) {
+                        Text(
+                            "JioTV tip: Log in with OTP & sync to see your ${summary.jioEditCount} restored JioTV favorite(s)/edit(s).",
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                            lineHeight = 14.5.sp
+                        )
+                    }
+                    if (summary.xtreamWithoutPasswordCount > 0) {
+                        Text(
+                            "Note: ${summary.xtreamWithoutPasswordCount} Xtream playlist(s) had no saved password — re-enter it after restoring.",
+                            color = AccentAmber,
+                            fontSize = 11.sp,
+                            lineHeight = 14.5.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !restoreReplaceMode,
+                            onClick = { restoreReplaceMode = false },
+                            label = { Text("Merge", fontSize = 12.sp) }
+                        )
+                        FilterChip(
+                            selected = restoreReplaceMode,
+                            onClick = { restoreReplaceMode = true },
+                            label = { Text("Replace All", fontSize = 12.sp) }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = OnAccent),
+                    onClick = {
+                        pendingRestorePayload = null
+                        onApplyBackupRestore(payload, restoreReplaceMode)
+                    }
+                ) {
+                    Text("Restore", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestorePayload = null }) {
                     Text("Cancel", color = TextSecondary)
                 }
             }

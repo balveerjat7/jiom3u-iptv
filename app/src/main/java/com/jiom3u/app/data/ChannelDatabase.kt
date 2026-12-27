@@ -344,6 +344,46 @@ class ChannelDatabase(context: Context) :
         return 0
     }
 
+    fun getAllEditsList(): List<ChannelEdit> = getAllEdits().values.toList()
+
+    fun saveEditsBatch(edits: List<ChannelEdit>, replaceExisting: Boolean) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            if (replaceExisting) {
+                db.delete("channel_edits", null, null)
+            }
+            edits.forEach { edit ->
+                val cv = ContentValues().apply {
+                    put("channel_id", edit.channelId)
+                    put("custom_name", edit.customName)
+                    put("custom_grp", edit.customGroup)
+                    put("is_favorite", if (edit.isFavorite) 1 else 0)
+                    put("is_hidden", if (edit.isHidden) 1 else 0)
+                    put("is_protected", if (edit.isProtected) 1 else 0)
+                    if (edit.customSortOrder != null) put("custom_sort", edit.customSortOrder) else putNull("custom_sort")
+                    put("last_played_at", edit.lastPlayedAt)
+                }
+                db.insertWithOnConflict("channel_edits", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun clearExternalPlaylistsAndChannels() {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("channels", "playlist_id != ?", arrayOf(PlaylistRepository.JIO_PLAYLIST_ID))
+            db.delete("playlists", "id != ?", arrayOf(PlaylistRepository.JIO_PLAYLIST_ID))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun clearAllEdits() {
         writableDatabase.delete("channel_edits", null, null)
     }

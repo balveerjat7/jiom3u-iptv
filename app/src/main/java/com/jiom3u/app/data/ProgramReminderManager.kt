@@ -115,6 +115,35 @@ class ProgramReminderManager(private val context: Context) {
         AppLogger.info("Reminder", "Rescheduled ${active.size} reminders after boot")
     }
 
+    fun restoreReminders(
+        incoming: List<ProgramReminder>,
+        replaceExisting: Boolean,
+        nowMs: Long = System.currentTimeMillis()
+    ): Int {
+        if (replaceExisting) {
+            _reminders.value.forEach { cancelAlarm(it.id) }
+        }
+        val base = if (replaceExisting) emptyList() else readRaw()
+        val mergedById = LinkedHashMap<String, ProgramReminder>()
+        base.forEach { mergedById[it.id] = it }
+        incoming.forEach { mergedById[it.id] = it }
+        val active = pruneExpired(mergedById.values.toList(), nowMs)
+        persist(active)
+        _reminders.value = active
+        var scheduled = 0
+        if (hasNotificationPermission(context)) {
+            active.forEach { r ->
+                val triggerMs = computeTriggerMs(r.startMs, r.leadMinutes, nowMs)
+                if (triggerMs != null) {
+                    scheduleAlarm(r, triggerMs)
+                    scheduled++
+                }
+            }
+        }
+        AppLogger.info("Reminder", "Restored ${active.size} reminders (scheduled=$scheduled, replace=$replaceExisting)")
+        return active.size
+    }
+
     private fun scheduleAlarm(reminder: ProgramReminder, triggerMs: Long) {
         val intent = Intent(context, ProgramReminderReceiver::class.java).apply {
             action = ACTION_SHOW_REMINDER
