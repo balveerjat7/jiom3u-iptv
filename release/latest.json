@@ -1,18 +1,18 @@
 {
-  "versionName": "1.21.0",
-  "versionCode": 28,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.21.0/JioM3U-IPTV-v1.21.0.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.21.0",
-  "sizeBytes": 18464894,
-  "notes": "v1.21.0: Free EPG, Free-TV source, compact drawer, reminder hardening & docs",
+  "versionName": "1.22.0",
+  "versionCode": 29,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.22.0/JioM3U-IPTV-v1.22.0.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.22.0",
+  "sizeBytes": 18481762,
+  "notes": "v1.22.0: Brightness fix, Data Usage Control, Audio-Only mode & 3-step Setup Guide",
   "abiApks": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.21.0/JioM3U-IPTV-v1.21.0-arm64-v8a.apk",
-      "sizeBytes": 11175801
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.22.0/JioM3U-IPTV-v1.22.0-arm64-v8a.apk",
+      "sizeBytes": 11192669
     },
     "armeabi-v7a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.21.0/JioM3U-IPTV-v1.21.0-armeabi-v7a.apk",
-      "sizeBytes": 11494513
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.22.0/JioM3U-IPTV-v1.22.0-armeabi-v7a.apk",
+      "sizeBytes": 11511381
     }
   }
 }
