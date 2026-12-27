@@ -1,18 +1,18 @@
 {
-  "versionName": "1.24.0",
-  "versionCode": 33,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.24.0/JioM3U-IPTV-v1.24.0.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.24.0",
-  "sizeBytes": 18513054,
-  "notes": "Release v1.24.0: Full -24h/+36h EPG with moving red LIVE line, catch-up playback (non-playable grayed out), dynamic sharp rectangular program posters in Guide & Player, Player Drawer dropdowns + swipeable EPG, interactive seekbar, and 3s channel-switch info banner",
+  "versionName": "1.24.1",
+  "versionCode": 34,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.24.1/JioM3U-IPTV-v1.24.1.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.24.1",
+  "sizeBytes": 18525534,
+  "notes": "v1.24.1: Fix catch-up playback, OOM crash, 16:9 poster fitting, player drawer posters, and LIVE seekbar button",
   "abiApks": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.24.0/JioM3U-IPTV-v1.24.0-arm64-v8a.apk",
-      "sizeBytes": 11223961
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.24.1/JioM3U-IPTV-v1.24.1-arm64-v8a.apk",
+      "sizeBytes": 11236445
     },
     "armeabi-v7a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.24.0/JioM3U-IPTV-v1.24.0-armeabi-v7a.apk",
-      "sizeBytes": 11542673
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.24.1/JioM3U-IPTV-v1.24.1-armeabi-v7a.apk",
+      "sizeBytes": 11555153
     }
   }
 }
