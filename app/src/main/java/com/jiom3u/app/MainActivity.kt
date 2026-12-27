@@ -190,6 +190,22 @@ class MainActivity : ComponentActivity() {
                 val deadCheckState by viewModel.deadCheckState.collectAsState()
                 val showDeadCheckDialog by viewModel.showDeadCheckDialog.collectAsState()
                 val reminders by viewModel.reminders.collectAsState()
+                val audioOnlyMode by viewModel.audioOnlyMode.collectAsState()
+                val networkKind by viewModel.networkKind.collectAsState()
+                val effectiveMaxHeight = remember(networkKind, settings.mobileDataMaxHeight, settings.hdOnlyOnWifi) {
+                    com.jiom3u.app.data.DataUsagePolicy.computeMaxVideoHeight(
+                        networkKind = networkKind,
+                        mobileDataMaxHeight = settings.mobileDataMaxHeight,
+                        hdOnlyOnWifi = settings.hdOnlyOnWifi
+                    )
+                }
+                val dataLimitLabel = remember(networkKind, settings.mobileDataMaxHeight, settings.hdOnlyOnWifi) {
+                    com.jiom3u.app.data.DataUsagePolicy.describeActiveLimit(
+                        networkKind = networkKind,
+                        mobileDataMaxHeight = settings.mobileDataMaxHeight,
+                        hdOnlyOnWifi = settings.hdOnlyOnWifi
+                    )
+                }
                 val reminderTargetId by pendingReminderChannelId
                 var canInstallPackages by remember { mutableStateOf(viewModel.updateManager.canInstallPackages()) }
                 val lifecycleOwner = LocalLifecycleOwner.current
@@ -243,6 +259,10 @@ class MainActivity : ComponentActivity() {
                         customUserAgent = settings.customUserAgent,
                         autoReconnect = settings.autoReconnect,
                         programTitle = activeProgramTitle,
+                        audioOnly = audioOnlyMode,
+                        maxVideoHeight = effectiveMaxHeight,
+                        dataLimitLabel = dataLimitLabel,
+                        onAudioOnlyChange = { enabled -> viewModel.setAudioOnlyMode(enabled) },
                         onSwitchChannel = { delta -> viewModel.playAdjacentChannel(delta) }
                     )
                 }
@@ -258,13 +278,13 @@ class MainActivity : ComponentActivity() {
 
                 // Keep PiP auto-enter & Play/Pause action icon synced with playback state on Android 8+/12+
                 val pipPlaying = activePlayback != null && sharedPlayerState?.isPlaying == true
-                LaunchedEffect(activePlayback?.channel?.id, pipPlaying) {
+                LaunchedEffect(activePlayback?.channel?.id, pipPlaying, audioOnlyMode) {
                     isPlayerPlayingForPip = pipPlaying
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         runCatching {
                             setPictureInPictureParams(
                                 buildPipParams(
-                                    autoEnter = pipPlaying && !isLocked && !showSetupWizard,
+                                    autoEnter = pipPlaying && !audioOnlyMode && !isLocked && !showSetupWizard,
                                     isPlaying = pipPlaying
                                 )
                             )
@@ -272,8 +292,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Reset orientation to portrait when returning to Home / Guide / leaving fullscreen
+                // Reset orientation & brightness override when returning to Home / Guide / Mini Player / PiP
                 LaunchedEffect(isPlayerFullscreen, activePlayback != null, inPip) {
+                    if (!isPlayerFullscreen || inPip || activePlayback == null) {
+                        resetWindowBrightness()
+                    }
                     if (!isPlayerFullscreen && !inPip) {
                         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                     }
@@ -526,7 +549,8 @@ class MainActivity : ComponentActivity() {
                                     reminders = reminders,
                                     onCancelReminder = { id -> viewModel.cancelProgramReminder(id) },
                                     onClearAllReminders = { viewModel.clearAllReminders() },
-                                    onSyncFreeEpg = { viewModel.syncFreeEpg() }
+                                    onSyncFreeEpg = { viewModel.syncFreeEpg() },
+                                    networkKind = networkKind
                                 )
                             }
                         }
@@ -657,6 +681,14 @@ class MainActivity : ComponentActivity() {
         pipDismissRunnable = null
     }
 
+    private fun resetWindowBrightness() {
+        val lp = window.attributes
+        if (lp.screenBrightness >= 0f) {
+            lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            window.attributes = lp
+        }
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (
@@ -665,9 +697,11 @@ class MainActivity : ComponentActivity() {
             !isFinishing &&
             viewModel.activePlayback.value != null &&
             isPlayerPlayingForPip &&
+            !viewModel.audioOnlyMode.value &&
             !viewModel.isLocked.value &&
             !viewModel.showSetupWizard.value
         ) {
+            resetWindowBrightness()
             enterPlayerPip()
         }
     }
@@ -679,6 +713,9 @@ class MainActivity : ComponentActivity() {
         val exitedPip = wasInPipMode && !isInPictureInPictureMode
         wasInPipMode = isInPictureInPictureMode
         isInPipModeState.value = isInPictureInPictureMode
+        if (isInPictureInPictureMode) {
+            resetWindowBrightness()
+        }
 
         if (exitedPip) {
             // When user expands PiP back to the app, lifecycle quickly moves to STARTED/RESUMED.

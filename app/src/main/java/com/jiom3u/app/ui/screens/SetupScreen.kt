@@ -3,6 +3,7 @@ package com.jiom3u.app.ui.screens
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,13 +23,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -100,6 +107,7 @@ fun SetupScreen(
     onFinishSetup: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    var step by remember { mutableIntStateOf(0) } // 0 = Free TV, 1 = Login/Playlists, 2 = Quick Tips
     var showAddM3u by remember { mutableStateOf(false) }
     var showAddXtream by remember { mutableStateOf(false) }
     var showFreeBrowser by remember { mutableStateOf(false) }
@@ -108,14 +116,18 @@ fun SetupScreen(
 
     val existingIds = remember(playlists) { playlists.filter { it.channelCount > 0 }.map { it.id }.toSet() }
     val freeCount = remember(playlists) {
-        playlists.filter { it.id.startsWith("fc_") }.sumOf { it.channelCount }
+        playlists.filter { it.id.startsWith("fc_") || it.id.startsWith("ftv_") }.sumOf { it.channelCount }
     }
     val jioCount = remember(playlists) {
         playlists.firstOrNull { it.id == "builtin_jiotv_go" }?.channelCount ?: 0
     }
     val m3uCount = remember(playlists) {
-        playlists.filter { it.id != "builtin_jiotv_go" && !it.id.startsWith("fc_") && it.type.name == "M3U_URL" }
-            .sumOf { it.channelCount }
+        playlists.filter {
+            it.id != "builtin_jiotv_go" &&
+                !it.id.startsWith("fc_") &&
+                !it.id.startsWith("ftv_") &&
+                it.type.name == "M3U_URL"
+        }.sumOf { it.channelCount }
     }
     val fileCount = remember(playlists) {
         playlists.filter { it.type.name == "M3U_FILE" }.sumOf { it.channelCount }
@@ -139,6 +151,82 @@ fun SetupScreen(
     Scaffold(
         containerColor = BgDeep,
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(BgDeep)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(Brush.linearGradient(listOf(AccentCyan, AccentIndigo))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.LiveTv, contentDescription = null, tint = OnAccent, modifier = Modifier.size(22.dp))
+                        }
+                        Column {
+                            Text("JioM3U Setup", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text("Step ${step + 1} of 3", color = AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    TextButton(onClick = onFinishSetup) {
+                        Text("Skip", color = TextSecondary, fontSize = 12.5.sp)
+                    }
+                }
+
+                // 3-step visual progress bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("1. Free TV", "2. Login & Lists", "3. Tips").forEachIndexed { idx, label ->
+                        val active = idx == step
+                        val done = idx < step
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { step = idx },
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(
+                                        when {
+                                            active -> AccentCyan
+                                            done -> AccentGreen
+                                            else -> BorderSubtle
+                                        }
+                                    )
+                            )
+                            Text(
+                                label,
+                                color = when {
+                                    active -> AccentCyan
+                                    done -> AccentGreen
+                                    else -> TextMuted
+                                },
+                                fontSize = 10.5.sp,
+                                fontWeight = if (active || done) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        },
         bottomBar = {
             Column(
                 modifier = Modifier
@@ -153,22 +241,35 @@ fun SetupScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (totalChannels == 0) {
-                        TextButton(onClick = onFinishSetup) {
-                            Text("Skip for now", color = TextSecondary, fontSize = 13.sp)
+                    if (step > 0) {
+                        OutlinedButton(
+                            onClick = { step-- },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Back", fontSize = 13.sp)
                         }
                     }
                     Button(
-                        onClick = onFinishSetup,
+                        onClick = {
+                            if (step < 2) step++ else onFinishSetup()
+                        },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (totalChannels > 0) AccentCyan else BgElevated
+                            containerColor = if (step == 2 || totalChannels > 0) AccentCyan else BgElevated
                         ),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f).height(48.dp)
                     ) {
                         Text(
-                            if (totalChannels > 0) "Start Watching ($totalChannels ch)" else "Continue to Home",
-                            color = if (totalChannels > 0) OnAccent else TextPrimary,
+                            when {
+                                step < 2 && totalChannels > 0 -> "Next ($totalChannels ch ready)"
+                                step < 2 -> "Next Step"
+                                totalChannels > 0 -> "Start Watching ($totalChannels ch)"
+                                else -> "Open App"
+                            },
+                            color = if (step == 2 || totalChannels > 0) OnAccent else TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
@@ -176,7 +277,7 @@ fun SetupScreen(
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = null,
-                            tint = if (totalChannels > 0) OnAccent else TextPrimary,
+                            tint = if (step == 2 || totalChannels > 0) OnAccent else TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -184,264 +285,297 @@ fun SetupScreen(
             }
         }
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Hero Header
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(
+        AnimatedContent(
+            targetState = step,
+            label = "setup_step",
+            modifier = Modifier.fillMaxSize().padding(innerPadding)
+        ) { activeStep ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (errorText != null) {
+                    item {
+                        Text(
+                            errorText!!,
+                            color = AccentLive,
+                            fontSize = 12.sp,
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Brush.linearGradient(listOf(AccentCyan, AccentIndigo))),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.LiveTv, contentDescription = null, tint = OnAccent, modifier = Modifier.size(28.dp))
-                        }
-                        Column {
-                            Text(
-                                "Welcome to JioM3U IPTV",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                "Quick Setup • Pick what you want to add",
-                                color = AccentCyan,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    Text(
-                        "No playlists are preloaded. Fetch verified Free Live TV live from free-codecs.com/app/iptv-finder/, or connect JioTV, M3U URL, Local File, or Xtream Codes.",
-                        color = TextSecondary,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp
-                    )
-                }
-            }
-
-            if (errorText != null) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(AccentLive.copy(alpha = 0.14f))
-                            .border(1.dp, AccentLive.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(errorText!!, color = AccentLive, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { errorText = null }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text("OK", color = AccentLive, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            // 1. Live Internet Fetch for Free Live TV (free-codecs IPTV Finder + iptv-org fallback)
-            item {
-                val hasFree = freeCount > 0
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Brush.linearGradient(listOf(BgCard, BgElevated)))
-                        .border(
-                            width = 1.5.dp,
-                            color = if (hasFree) AccentGreen else AccentGreen.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(18.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(AccentLive.copy(alpha = 0.12f))
+                                .border(1.dp, AccentLive.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         )
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(AccentGreen.copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.Public, contentDescription = null, tint = AccentGreen, modifier = Modifier.size(22.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Fetch Free Live TV", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
-                                MiniBadge("ONLINE", AccentGreen)
-                            }
-                            Text(
-                                if (hasFree) "$freeCount verified live channels fetched from internet"
-                                else "Fetches live verified lists from free-codecs.com/app/iptv-finder/ (no login)",
-                                color = TextSecondary,
-                                fontSize = 11.5.sp
-                            )
-                        }
-                        if (hasFree) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = "Added", tint = AccentGreen, modifier = Modifier.size(22.dp))
-                        }
                     }
+                }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            enabled = loadingKey == null,
-                            onClick = {
-                                scope.launch {
-                                    loadingKey = "free_india"
-                                    errorText = null
-                                    onQuickFetchIndiaTv()
-                                        .onFailure { errorText = "Free TV fetch failed: ${it.message}" }
-                                    loadingKey = null
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier.weight(1.25f).height(40.dp)
-                        ) {
-                            if (loadingKey == "free_india") {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = OnAccent)
-                            } else {
+                when (activeStep) {
+                    // STEP 1: Welcome & Free Live TV (No Login)
+                    0 -> {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    if ("fc_country_in" in existingIds) "Refresh India TV" else "Fetch India TV",
-                                    color = Color(0xFF041A0B),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    maxLines = 1
+                                    "Start with Free Live TV",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "No playlists are preloaded. Tap below to fetch verified live channels from the internet — zero login needed!",
+                                    color = TextSecondary,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
                                 )
                             }
                         }
 
-                        OutlinedButton(
-                            enabled = loadingKey == null,
-                            onClick = { showFreeBrowser = true },
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                            modifier = Modifier.weight(1f).height(40.dp)
-                        ) {
-                            Text(
-                                "Browse Finder",
-                                color = TextPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
+                        item {
+                            SetupSourceCard(
+                                title = "Free India Live TV",
+                                badge = "RECOMMENDED",
+                                subtitle = if (freeCount > 0) {
+                                    "$freeCount free channels loaded • Ready to watch"
+                                } else {
+                                    "1-tap fetch of verified Indian channels (Free-Codecs + iptv-org)"
+                                },
+                                icon = Icons.Default.Public,
+                                accent = AccentGreen,
+                                isAdded = freeCount > 0,
+                                isLoading = loadingKey == "free_india",
+                                actionLabel = "Load Now",
+                                onClick = {
+                                    scope.launch {
+                                        loadingKey = "free_india"
+                                        errorText = null
+                                        onQuickFetchIndiaTv()
+                                            .onFailure { errorText = "Free TV fetch failed: ${it.message}" }
+                                        loadingKey = null
+                                    }
+                                }
+                            )
+                        }
+
+                        item {
+                            SetupSourceCard(
+                                title = "Browse All Countries & Languages",
+                                badge = "LIVE CATALOG",
+                                subtitle = "Pick from Free-Codecs, iptv-org (200+ languages), or Free-TV curated lists",
+                                icon = Icons.Default.LiveTv,
+                                accent = AccentCyan,
+                                isAdded = false,
+                                isLoading = false,
+                                actionLabel = "Browse",
+                                onClick = { showFreeBrowser = true }
+                            )
+                        }
+
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(BgCard)
+                                    .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("Want JioTV or your own playlist?", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(
+                                    "Tap \"Next Step\" to connect JioTV OTP Login, M3U URL, Local File, or Xtream Codes.",
+                                    color = TextMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+
+                    // STEP 2: JioTV Login & Custom Playlists
+                    1 -> {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    "Connect JioTV or Add Playlist",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "This step is optional. Follow the 3 mini-steps below for JioTV, or add any M3U / Xtream playlist.",
+                                    color = TextSecondary,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        }
+
+                        // Clear 3-step visual JioTV Login card (where new users get stuck most often!)
+                        item {
+                            val isRunning = serverStatus.state == ServerRunState.RUNNING
+                            val isStarting = serverStatus.state == ServerRunState.STARTING
+                            val isLogged = serverStatus.isLoggedIn
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(BgCard)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (jioCount > 0) AccentGreen.copy(alpha = 0.6f) else AccentIndigo.copy(alpha = 0.45f),
+                                        shape = RoundedCornerShape(16.dp)
+                                    )
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Default.Tv, contentDescription = null, tint = AccentIndigo, modifier = Modifier.size(20.dp))
+                                    Text("JioTV Go (Built-in • Optional)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                                    MiniBadge("3 STEPS", AccentIndigo)
+                                }
+
+                                MiniStepRow(
+                                    number = "1",
+                                    title = "Start local server",
+                                    subtitle = if (isRunning) "Server is running" else if (isStarting) "Starting..." else "Runs quietly on your phone",
+                                    done = isRunning,
+                                    actionLabel = if (isStarting) "..." else "Start",
+                                    enabled = !isRunning && !isStarting,
+                                    onClick = onStartJioServer
+                                )
+                                MiniStepRow(
+                                    number = "2",
+                                    title = "Sign in with Jio number & OTP",
+                                    subtitle = if (isLogged) "Logged in successfully" else "Tap Start first, then enter your OTP",
+                                    done = isLogged,
+                                    actionLabel = "OTP Login",
+                                    enabled = isRunning && !isLogged,
+                                    onClick = onOpenJioLogin
+                                )
+                                MiniStepRow(
+                                    number = "3",
+                                    title = "Sync JioTV channels",
+                                    subtitle = if (jioCount > 0) "$jioCount channels loaded" else "Loads live channels & 36h TV guide",
+                                    done = jioCount > 0,
+                                    actionLabel = if (loadingKey == "jio_sync") "Syncing..." else "Sync",
+                                    enabled = isRunning && isLogged && loadingKey != "jio_sync",
+                                    onClick = {
+                                        scope.launch {
+                                            loadingKey = "jio_sync"
+                                            errorText = null
+                                            onSyncJioChannels()
+                                                .onFailure { errorText = "JioTV sync failed: ${it.message}" }
+                                            loadingKey = null
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        item {
+                            Text("Or add your own playlist", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        item {
+                            SetupSourceCard(
+                                title = "M3U / M3U8 URL",
+                                badge = "URL",
+                                subtitle = if (m3uCount > 0) "$m3uCount channels added" else "Paste any link ending in .m3u or .m3u8 (+ optional EPG URL)",
+                                icon = Icons.Default.AddLink,
+                                accent = AccentCyan,
+                                isAdded = m3uCount > 0,
+                                isLoading = loadingKey == "m3u_url",
+                                actionLabel = "Add",
+                                onClick = { showAddM3u = true }
+                            )
+                        }
+
+                        item {
+                            SetupSourceCard(
+                                title = "Local Playlist File",
+                                badge = "FILE",
+                                subtitle = if (fileCount > 0) "$fileCount channels imported" else "Pick a saved .m3u file from your phone storage",
+                                icon = Icons.Default.FileOpen,
+                                accent = AccentAmber,
+                                isAdded = fileCount > 0,
+                                isLoading = loadingKey == "local_file",
+                                actionLabel = "Pick",
+                                onClick = { filePicker.launch(arrayOf("*/*")) }
+                            )
+                        }
+
+                        item {
+                            SetupSourceCard(
+                                title = "Xtream Codes API",
+                                badge = "API",
+                                subtitle = if (xtreamCount > 0) "$xtreamCount channels connected" else "Enter Host URL, Username & Password (stored locally only)",
+                                icon = Icons.Default.Dns,
+                                accent = AccentIndigo,
+                                isAdded = xtreamCount > 0,
+                                isLoading = loadingKey == "xtream",
+                                actionLabel = "Connect",
+                                onClick = { showAddXtream = true }
+                            )
+                        }
+                    }
+
+                    // STEP 3: Quick Tips & Ready
+                    else -> {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    if (totalChannels > 0) "You're All Set!" else "Ready to Explore",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    if (totalChannels > 0) {
+                                        "$totalChannels live channels are ready. Here are 4 quick tips to get the best experience:"
+                                    } else {
+                                        "You can add Free TV, JioTV, or M3U playlists anytime from the Sources tab."
+                                    },
+                                    color = TextSecondary,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        }
+
+                        item {
+                            SetupTipCard(
+                                icon = Icons.Default.Swipe,
+                                accent = AccentCyan,
+                                title = "Quick Player Gestures",
+                                text = "Swipe left/right to switch channels. Swipe up/down on the left side for Brightness, right side for Volume."
+                            )
+                        }
+                        item {
+                            SetupTipCard(
+                                icon = Icons.Default.Headphones,
+                                accent = AccentGreen,
+                                title = "Audio-Only Mode (Screen Off)",
+                                text = "Tap the Headphones button in the player or mini-player to listen to music & news with your screen off."
+                            )
+                        }
+                        item {
+                            SetupTipCard(
+                                icon = Icons.Default.DataSaverOn,
+                                accent = AccentAmber,
+                                title = "Save Mobile Data",
+                                text = "Open Settings → Data Usage Control to cap mobile data at 480p/360p or enable \"HD only on Wi-Fi\"."
+                            )
+                        }
+                        item {
+                            SetupTipCard(
+                                icon = Icons.Default.NotificationsActive,
+                                accent = AccentIndigo,
+                                title = "Program Reminders & Free EPG",
+                                text = "Tap any upcoming show in Guide to set a reminder. You can always re-open this guide from Settings."
                             )
                         }
                     }
                 }
-            }
-
-            item {
-                Text(
-                    "Or connect your own source",
-                    color = TextMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 4.dp, start = 2.dp)
-                )
-            }
-
-            // 2. JioTV Go (Built-in Server + OTP Login)
-            item {
-                val jioSubtitle = when {
-                    serverStatus.isLoggedIn && jioCount > 0 -> "Logged in • $jioCount channels synced"
-                    serverStatus.isLoggedIn -> "Logged in • Tap to sync 800+ channels"
-                    serverStatus.state == ServerRunState.RUNNING -> "Server ready • Login with Jio number & OTP"
-                    serverStatus.state == ServerRunState.STARTING -> "Starting embedded JioTV Go server..."
-                    else -> "Tap to start server & login with Jio OTP"
-                }
-                SetupSourceCard(
-                    title = "JioTV Go (Built-in)",
-                    badge = "OTP",
-                    subtitle = jioSubtitle,
-                    icon = Icons.Default.Tv,
-                    accent = AccentCyan,
-                    isAdded = jioCount > 0,
-                    isLoading = loadingKey == "jiotv",
-                    actionLabel = when {
-                        serverStatus.isLoggedIn -> "Sync"
-                        serverStatus.state == ServerRunState.RUNNING -> "Login"
-                        else -> "Start"
-                    },
-                    onClick = {
-                        when {
-                            serverStatus.isLoggedIn -> scope.launch {
-                                loadingKey = "jiotv"
-                                errorText = null
-                                onSyncJioChannels()
-                                    .onFailure { errorText = "JioTV sync failed: ${it.message}" }
-                                loadingKey = null
-                            }
-                            serverStatus.state == ServerRunState.RUNNING -> onOpenJioLogin()
-                            else -> {
-                                onStartJioServer()
-                                onOpenJioLogin()
-                            }
-                        }
-                    }
-                )
-            }
-
-            // 3. M3U / M3U8 URL
-            item {
-                SetupSourceCard(
-                    title = "M3U / M3U8 URL",
-                    badge = "URL",
-                    subtitle = if (m3uCount > 0) "$m3uCount channels added from custom URL" else "Paste any IPTV playlist link (+ optional EPG URL)",
-                    icon = Icons.Default.AddLink,
-                    accent = AccentIndigo,
-                    isAdded = m3uCount > 0,
-                    isLoading = loadingKey == "m3u_url",
-                    actionLabel = "Add",
-                    onClick = { showAddM3u = true }
-                )
-            }
-
-            // 4. Local M3U File
-            item {
-                SetupSourceCard(
-                    title = "Local M3U File",
-                    badge = "FILE",
-                    subtitle = if (fileCount > 0) "$fileCount channels imported from device" else "Pick an .m3u or .m3u8 file stored on your phone",
-                    icon = Icons.Default.FileOpen,
-                    accent = AccentCyan,
-                    isAdded = fileCount > 0,
-                    isLoading = loadingKey == "local_file",
-                    actionLabel = "Browse",
-                    onClick = { filePicker.launch(arrayOf("*/*")) }
-                )
-            }
-
-            // 5. Xtream Codes API
-            item {
-                SetupSourceCard(
-                    title = "Xtream Codes API",
-                    badge = "SERVER",
-                    subtitle = if (xtreamCount > 0) "$xtreamCount channels loaded from Xtream" else "Connect using server URL, username & password",
-                    icon = Icons.Default.Dns,
-                    accent = AccentAmber,
-                    isAdded = xtreamCount > 0,
-                    isLoading = loadingKey == "xtream",
-                    actionLabel = "Connect",
-                    onClick = { showAddXtream = true }
-                )
-            }
-
-            item {
-                Text(
-                    "Tip: You can add more playlists, switch themes, or reopen this Setup Screen anytime from Settings & Sources.",
-                    color = TextMuted,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
-                )
             }
         }
     }
@@ -484,6 +618,91 @@ fun SetupScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun MiniStepRow(
+    number: String,
+    title: String,
+    subtitle: String,
+    done: Boolean,
+    actionLabel: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(BgElevated.copy(alpha = 0.7f))
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(if (done) AccentGreen else AccentIndigo.copy(alpha = 0.25f)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (done) {
+                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = BgDeep, modifier = Modifier.size(16.dp))
+            } else {
+                Text(number, color = AccentIndigo, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = if (done) AccentGreen else TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = TextMuted, fontSize = 10.5.sp, maxLines = 1)
+        }
+        if (!done) {
+            Text(
+                actionLabel,
+                color = if (enabled) OnAccent else TextMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (enabled) AccentCyan else BgCard)
+                    .clickable(enabled = enabled, onClick = onClick)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SetupTipCard(
+    icon: ImageVector,
+    accent: Color,
+    title: String,
+    text: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(BgCard)
+            .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
+            .padding(14.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+            Text(text, color = TextSecondary, fontSize = 12.sp, lineHeight = 16.5.sp)
+        }
     }
 }
 
@@ -534,9 +753,7 @@ private fun SetupSourceCard(
         Spacer(Modifier.width(8.dp))
         when {
             isLoading -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = accent)
-            isAdded -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Icons.Default.CheckCircle, contentDescription = "Added", tint = accent, modifier = Modifier.size(20.dp))
-            }
+            isAdded -> Icon(Icons.Default.CheckCircle, contentDescription = "Added", tint = accent, modifier = Modifier.size(22.dp))
             else -> Text(
                 actionLabel,
                 color = accent,

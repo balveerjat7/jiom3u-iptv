@@ -100,7 +100,8 @@ fun SettingsScreen(
     reminders: List<com.jiom3u.app.model.ProgramReminder> = emptyList(),
     onCancelReminder: (String) -> Unit = {},
     onClearAllReminders: () -> Unit = {},
-    onSyncFreeEpg: () -> Unit = {}
+    onSyncFreeEpg: () -> Unit = {},
+    networkKind: com.jiom3u.app.data.NetworkKind = com.jiom3u.app.data.NetworkKind.OTHER
 ) {
     var remoteUrlDraft by remember(settings.jioRemoteServerUrl) { mutableStateOf(settings.jioRemoteServerUrl) }
     var portDraft by remember(settings.jioPort) { mutableStateOf(settings.jioPort.toString()) }
@@ -361,6 +362,44 @@ fun SettingsScreen(
                     onClick = { onUpdateSettings { it.copy(customUserAgent = uaDraft.trim()) } },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Save User-Agent") }
+            }
+        }
+
+        // Data Usage Control Section
+        item {
+            val activeLimit = com.jiom3u.app.data.DataUsagePolicy.describeActiveLimit(
+                networkKind = networkKind,
+                mobileDataMaxHeight = settings.mobileDataMaxHeight,
+                hdOnlyOnWifi = settings.hdOnlyOnWifi
+            )
+            val netLabel = when (networkKind) {
+                com.jiom3u.app.data.NetworkKind.WIFI -> "Connected to Wi-Fi"
+                com.jiom3u.app.data.NetworkKind.MOBILE -> "On Mobile Data"
+                com.jiom3u.app.data.NetworkKind.OTHER -> "Network status unknown"
+            }
+            SectionCard("Data Usage Control") {
+                Text(
+                    if (activeLimit != null) "$netLabel • $activeLimit" else "$netLabel • Full quality",
+                    color = if (activeLimit != null) AccentAmber else AccentGreen,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                SwitchRow(
+                    title = "HD only on Wi-Fi",
+                    subtitle = "Automatically limits streams to 480p while on mobile data",
+                    checked = settings.hdOnlyOnWifi,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(hdOnlyOnWifi = v) } }
+                )
+                Text("Mobile data quality limit", color = TextSecondary, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0 to "No limit", 720 to "720p", 480 to "480p", 360 to "360p").forEach { (h, label) ->
+                        FilterChip(
+                            selected = settings.mobileDataMaxHeight == h,
+                            onClick = { onUpdateSettings { it.copy(mobileDataMaxHeight = h) } },
+                            label = { Text(label, fontSize = 11.5.sp) }
+                        )
+                    }
+                }
             }
         }
 

@@ -176,6 +176,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var autoResumedOnce = false
 
+    private val _audioOnlyMode = MutableStateFlow(false)
+    val audioOnlyMode: StateFlow<Boolean> = _audioOnlyMode.asStateFlow()
+
+    val networkKind: StateFlow<com.jiom3u.app.data.NetworkKind> =
+        com.jiom3u.app.data.DataUsagePolicy.observeNetworkKind(app)
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
+                com.jiom3u.app.data.DataUsagePolicy.detectNetworkKind(app)
+            )
+
+    fun setAudioOnlyMode(enabled: Boolean) {
+        _audioOnlyMode.value = enabled
+        emitMessage(
+            if (enabled) "Audio-only mode ON — screen can turn off to save data & battery"
+            else "Switched back to video"
+        )
+    }
+
+    fun toggleAudioOnlyMode() {
+        setAudioOnlyMode(!_audioOnlyMode.value)
+    }
+
     private val _availableUpdate = MutableStateFlow<com.jiom3u.app.data.UpdateInfo?>(null)
     val availableUpdate: StateFlow<com.jiom3u.app.data.UpdateInfo?> = _availableUpdate.asStateFlow()
 
@@ -484,12 +507,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (prev != null && prev.id != channel.id) {
             _previousChannel.value = prev
         }
+        val s = settingsStore.current
+        val effectiveQuality = if (channel.isJioChannel) {
+            com.jiom3u.app.data.DataUsagePolicy.computeEffectiveJioQuality(
+                preferred = quality,
+                networkKind = networkKind.value,
+                mobileDataMaxHeight = s.mobileDataMaxHeight,
+                hdOnlyOnWifi = s.hdOnlyOnWifi
+            )
+        } else {
+            quality
+        }
         val url = if (channel.isJioChannel && channel.drmLicenseKey.isBlank()) {
-            repository.buildJioLiveUrl(settingsStore.effectiveJioBaseUrl(), channel.jioChannelId, quality)
+            repository.buildJioLiveUrl(settingsStore.effectiveJioBaseUrl(), channel.jioChannelId, effectiveQuality)
         } else {
             channel.streamUrl
         }
-        _activePlayback.value = ActivePlayback(channel = channel, overrideUrl = url, quality = quality)
+        _activePlayback.value = ActivePlayback(channel = channel, overrideUrl = url, quality = effectiveQuality)
         if (forceFullscreen != null) {
             _isPlayerFullscreen.value = forceFullscreen
         }

@@ -143,6 +143,8 @@ data class AppSettings(
     val defaultAspectRatio: AspectRatioMode = AspectRatioMode.FIT,
     val autoReconnect: Boolean = true,
     val autoResumeLastChannel: Boolean = false,
+    val mobileDataMaxHeight: Int = 0, // 0 = no limit, or 360 / 480 / 720
+    val hdOnlyOnWifi: Boolean = false,
     val freeEpgEnabled: Boolean = true,
     val customFreeEpgUrl: String = "",
     val customUserAgent: String = "",

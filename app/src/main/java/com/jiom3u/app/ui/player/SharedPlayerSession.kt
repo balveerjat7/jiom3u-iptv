@@ -108,6 +108,40 @@ class SharedPlayerState(
     var selectedVideoId by mutableStateOf<String?>(null)
     var activeVideoHeight by mutableIntStateOf(0)
         internal set
+    var isAudioOnly by mutableStateOf(false)
+        internal set
+    var activeDataLimitLabel by mutableStateOf<String?>(null)
+        internal set
+    private var lastMaxVideoHeight: Int = Int.MAX_VALUE
+    private var onAudioOnlyToggleCallback: ((Boolean) -> Unit)? = null
+
+    internal fun bindAudioOnlyCallback(cb: (Boolean) -> Unit) {
+        onAudioOnlyToggleCallback = cb
+    }
+
+    internal fun applyVideoConstraints(audioOnly: Boolean, maxVideoHeight: Int) {
+        isAudioOnly = audioOnly
+        lastMaxVideoHeight = maxVideoHeight
+        val builder = exoPlayer.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly)
+        if (!audioOnly) {
+            if (maxVideoHeight < Int.MAX_VALUE && maxVideoHeight > 0) {
+                builder.setMaxVideoSize(Int.MAX_VALUE, maxVideoHeight)
+            } else {
+                builder.clearVideoSizeConstraints()
+            }
+        }
+        exoPlayer.trackSelectionParameters = builder.build()
+    }
+
+    fun toggleAudioOnly() {
+        setAudioOnly(!isAudioOnly)
+    }
+
+    fun setAudioOnly(enabled: Boolean) {
+        applyVideoConstraints(enabled, lastMaxVideoHeight)
+        onAudioOnlyToggleCallback?.invoke(enabled)
+    }
 
     fun togglePlayPause() {
         if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
@@ -162,19 +196,28 @@ class SharedPlayerState(
 
     fun selectVideoAuto() {
         selectedVideoId = null
-        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-            .buildUpon()
+        val builder = exoPlayer.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-            .build()
+        if (lastMaxVideoHeight < Int.MAX_VALUE && lastMaxVideoHeight > 0) {
+            builder.setMaxVideoSize(Int.MAX_VALUE, lastMaxVideoHeight)
+        } else {
+            builder.clearVideoSizeConstraints()
+        }
+        exoPlayer.trackSelectionParameters = builder.build()
     }
 
     fun selectVideo(track: VideoTrackOption) {
         selectedVideoId = track.id
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
             .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
             .setOverrideForType(TrackSelectionOverride(track.trackGroup, listOf(track.trackIndex)))
             .build()
+        if (isAudioOnly) {
+            isAudioOnly = false
+            onAudioOnlyToggleCallback?.invoke(false)
+        }
     }
 }
 
@@ -186,12 +229,17 @@ fun rememberSharedPlayerState(
     customUserAgent: String,
     autoReconnect: Boolean,
     programTitle: String? = null,
+    audioOnly: Boolean = false,
+    maxVideoHeight: Int = Int.MAX_VALUE,
+    dataLimitLabel: String? = null,
+    onAudioOnlyChange: (Boolean) -> Unit = {},
     onSwitchChannel: (Int) -> Unit = {}
 ): SharedPlayerState {
     val channel = playback.channel
     val streamUrl = playback.overrideUrl ?: channel.streamUrl
     var retryToken by remember(channel.id) { mutableIntStateOf(0) }
     val currentOnSwitchChannel by rememberUpdatedState(onSwitchChannel)
+    val currentOnAudioOnlyChange by rememberUpdatedState(onAudioOnlyChange)
 
     val okHttpClient = remember {
         OkHttpClient.Builder()
@@ -247,6 +295,7 @@ fun rememberSharedPlayerState(
         val player = ExoPlayer.Builder(context)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .build()
@@ -255,7 +304,17 @@ fun rememberSharedPlayerState(
         SharedPlayerState(
             exoPlayer = player,
             onRetryRequested = { retryToken++ }
-        )
+        ).apply {
+            bindAudioOnlyCallback { currentOnAudioOnlyChange(it) }
+            applyVideoConstraints(audioOnly = audioOnly, maxVideoHeight = maxVideoHeight)
+            activeDataLimitLabel = dataLimitLabel
+        }
+    }
+
+    LaunchedEffect(state, audioOnly, maxVideoHeight, dataLimitLabel) {
+        state.bindAudioOnlyCallback { currentOnAudioOnlyChange(it) }
+        state.applyVideoConstraints(audioOnly = audioOnly, maxVideoHeight = maxVideoHeight)
+        state.activeDataLimitLabel = dataLimitLabel
     }
 
     val mediaSession = remember(state) {

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
@@ -157,9 +158,20 @@ fun HomeMiniPlayer(
                 if (view.player !== playerState.exoPlayer) {
                     view.player = playerState.exoPlayer
                 }
+                view.keepScreenOn = !playerState.isAudioOnly
             },
             modifier = Modifier.fillMaxSize()
         )
+
+        if (playerState.isAudioOnly) {
+            AudioOnlySurface(
+                channel = playback.channel,
+                programTitle = playback.catchupTitle ?: currentProgram?.title,
+                compact = true,
+                onSwitchToVideo = { playerState.setAudioOnly(false) },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         if (playerState.isBuffering && playerState.errorText == null && switchBannerChannel == null) {
             CircularProgressIndicator(
@@ -222,6 +234,18 @@ fun HomeMiniPlayer(
                             fontSize = 8.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                    if (!playerState.activeDataLimitLabel.isNullOrBlank() && !playerState.isAudioOnly) {
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.Black.copy(alpha = 0.6f))
+                                .border(0.6.dp, AccentCyan.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text("SAVER", color = AccentCyan, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                     Spacer(Modifier.width(6.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -404,6 +428,17 @@ fun HomeMiniPlayer(
                                         }
                                     }
                                 }
+                            }
+                            IconButton(
+                                onClick = { playerState.toggleAudioOnly() },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Headphones,
+                                    contentDescription = "Audio-only mode",
+                                    tint = if (playerState.isAudioOnly) AccentCyan else Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
 

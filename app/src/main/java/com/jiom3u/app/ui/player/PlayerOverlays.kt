@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
@@ -142,6 +143,103 @@ internal fun ChannelSwitchBanner(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+internal fun AudioOnlySurface(
+    channel: Channel,
+    programTitle: String?,
+    compact: Boolean,
+    onSwitchToVideo: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF0A0F18), Color(0xFF0D1B22), Color(0xFF0A0F18))
+                )
+            )
+            .padding(if (compact) 12.dp else 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(if (compact) 52.dp else 88.dp)
+                .clip(RoundedCornerShape(if (compact) 14.dp else 20.dp))
+                .background(Color.White.copy(alpha = 0.09f))
+                .border(1.5.dp, AccentCyan.copy(alpha = 0.55f), RoundedCornerShape(if (compact) 14.dp else 20.dp))
+                .padding(if (compact) 4.dp else 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (channel.logoUrl.isNotBlank()) {
+                AsyncImage(
+                    model = channel.logoUrl,
+                    contentDescription = channel.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    Icons.Default.Headphones,
+                    contentDescription = null,
+                    tint = AccentCyan,
+                    modifier = Modifier.size(if (compact) 28.dp else 44.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(if (compact) 6.dp else 12.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(AccentCyan.copy(alpha = 0.18f))
+                .border(1.dp, AccentCyan.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 3.dp)
+        ) {
+            Icon(Icons.Default.Headphones, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(if (compact) 12.dp else 14.dp))
+            Text(
+                if (compact) "AUDIO ONLY" else "AUDIO ONLY • SCREEN-OFF READY",
+                color = AccentCyan,
+                fontSize = if (compact) 9.sp else 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp
+            )
+        }
+        Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
+        Text(
+            channel.name,
+            color = Color.White,
+            fontSize = if (compact) 13.sp else 18.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (!programTitle.isNullOrBlank() && !compact) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                programTitle,
+                color = TextSecondary,
+                fontSize = 12.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.height(if (compact) 6.dp else 14.dp))
+        Text(
+            "Switch to Video",
+            color = Color.Black,
+            fontSize = if (compact) 10.5.sp else 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(AccentCyan)
+                .clickable { onSwitchToVideo() }
+                .padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 4.dp else 7.dp)
         )
     }
 }
@@ -299,6 +397,22 @@ internal fun PlayerControlsOverlay(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
+                            if (!playerState.activeDataLimitLabel.isNullOrBlank() && !playerState.isAudioOnly) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color.Black.copy(alpha = 0.65f))
+                                        .border(0.7.dp, AccentCyan.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        playerState.activeDataLimitLabel!!,
+                                        color = AccentCyan,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                             Text(
                                 playback.catchupTitle ?: currentProgram?.title ?: channel.group,
                                 color = TextSecondary,
@@ -428,6 +542,35 @@ internal fun PlayerControlsOverlay(
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            // Audio-Only Mode Toggle (screen-off ready)
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (playerState.isAudioOnly) AccentCyan.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.14f))
+                                    .border(
+                                        width = if (playerState.isAudioOnly) 1.dp else 0.dp,
+                                        color = if (playerState.isAudioOnly) AccentCyan else Color.Transparent,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable { playerState.toggleAudioOnly() }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Headphones,
+                                    contentDescription = "Audio-only mode",
+                                    tint = if (playerState.isAudioOnly) AccentCyan else Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    if (playerState.isAudioOnly) "Audio ON" else "Audio Only",
+                                    color = if (playerState.isAudioOnly) AccentCyan else Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+
                             // Audio / Subtitles Selector
                             Box {
                                 Row(

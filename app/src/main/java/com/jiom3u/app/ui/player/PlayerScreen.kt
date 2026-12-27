@@ -183,8 +183,25 @@ fun PlayerScreen(
         onDispose {
             listener.disable()
             activity?.window?.let { win ->
+                val lp = win.attributes
+                if (lp.screenBrightness >= 0f) {
+                    lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    win.attributes = lp
+                }
                 val ctrl = WindowCompat.getInsetsController(win, win.decorView)
                 ctrl.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    LaunchedEffect(isInPipMode) {
+        if (isInPipMode) {
+            activity?.window?.let { win ->
+                val lp = win.attributes
+                if (lp.screenBrightness >= 0f) {
+                    lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    win.attributes = lp
+                }
             }
         }
     }
@@ -367,6 +384,7 @@ fun PlayerScreen(
                 if (view.player !== playerState.exoPlayer) {
                     view.player = playerState.exoPlayer
                 }
+                view.keepScreenOn = !playerState.isAudioOnly
                 view.resizeMode = when (aspectRatio) {
                     AspectRatioMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     AspectRatioMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
@@ -375,6 +393,16 @@ fun PlayerScreen(
             },
             modifier = Modifier.fillMaxSize()
         )
+
+        if (playerState.isAudioOnly && !isInPipMode) {
+            AudioOnlySurface(
+                channel = channel,
+                programTitle = playback.catchupTitle ?: currentProgram?.title,
+                compact = false,
+                onSwitchToVideo = { playerState.setAudioOnly(false) },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         if (playerState.isBuffering && playerState.errorText == null && channelSwipeToast == null && hudPreviewChannel == null) {
             CircularProgressIndicator(
