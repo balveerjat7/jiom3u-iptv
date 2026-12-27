@@ -180,10 +180,13 @@ fun PlaylistsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor))
                             Spacer(Modifier.width(6.dp))
+                            val hostShort = serverStatus.baseUrl.removePrefix("http://").removePrefix("https://")
                             Text(
-                                "${serverStatus.state.name} • ${if (serverStatus.isLoggedIn) "Logged In" else "Not Logged In (OTP optional)"}",
+                                "${serverStatus.state.name} • ${if (serverStatus.isLoggedIn) "Logged In" else "Not Logged In"} • $hostShort",
                                 color = TextSecondary,
-                                fontSize = 11.5.sp
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -191,16 +194,6 @@ fun PlaylistsScreen(
                         Icon(Icons.Default.Terminal, contentDescription = "Server logs", tint = TextSecondary)
                     }
                 }
-
-                Text(
-                    serverStatus.baseUrl,
-                    color = AccentCyan,
-                    fontSize = 12.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(BgElevated)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                )
 
                 if (serverStatus.errorMessage != null) {
                     Text(serverStatus.errorMessage, color = AccentLive, fontSize = 11.5.sp)
@@ -270,8 +263,18 @@ fun PlaylistsScreen(
                     }
                     if (serverStatus.isLoggedIn) {
                         Spacer(Modifier.weight(1f))
-                        IconButton(onClick = onLogoutJio) {
-                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Logout JioTV", tint = AccentLive, modifier = Modifier.size(18.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AccentLive.copy(alpha = 0.12f))
+                                .border(1.dp, AccentLive.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                .clickable(onClick = onLogoutJio)
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Logout JioTV", tint = AccentLive, modifier = Modifier.size(14.dp))
+                            Text("Logout", color = AccentLive, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -339,7 +342,7 @@ fun PlaylistsScreen(
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        "Browse verified lists from free-codecs.com/app/iptv-finder/ ↗",
+                        "Free-Codecs, iptv-org (200+ languages) & Free-TV ↗",
                         color = AccentCyan.copy(alpha = 0.9f),
                         fontSize = 11.sp,
                         maxLines = 2,
@@ -403,8 +406,10 @@ fun PlaylistsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(pl.name, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        MiniBadge(pl.type.name.replace("_", " "), AccentIndigo)
+                        Text(pl.name, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (pl.type != PlaylistType.JIOTV_GO || !pl.name.contains("JioTV Go", ignoreCase = true)) {
+                            MiniBadge(pl.type.name.replace("_", " "), AccentIndigo)
+                        }
                     }
                     Spacer(Modifier.height(2.dp))
                     Text("${pl.channelCount} channels", color = TextMuted, fontSize = 11.5.sp)

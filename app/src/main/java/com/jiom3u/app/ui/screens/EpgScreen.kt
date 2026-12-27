@@ -663,32 +663,21 @@ fun EpgScreen(
                                                 )
                                                 .clickable { selectedProgramPair = ch to prog }
                                                 .padding(
-                                                    horizontal = if (isUltraNarrow) 3.dp else 6.dp,
+                                                    horizontal = if (isUltraNarrow) 4.dp else 6.dp,
                                                     vertical = 5.dp
                                                 ),
-                                            horizontalAlignment = if (isUltraNarrow) Alignment.CenterHorizontally else Alignment.Start,
-                                            verticalArrangement = if (isUltraNarrow) Arrangement.Center else Arrangement.SpaceBetween
+                                            horizontalAlignment = if (cardWidthDp < 28.dp) Alignment.CenterHorizontally else Alignment.Start,
+                                            verticalArrangement = if (cardWidthDp < 28.dp) Arrangement.Center else Arrangement.SpaceBetween
                                         ) {
-                                            if (isUltraNarrow) {
-                                                // Avoid letter-by-letter vertical wrapping on shows with only a few mins left
+                                            if (cardWidthDp < 28.dp) {
+                                                // Only tiny slivers (<28dp) show a live/dot marker
                                                 if (isLive) {
-                                                    if (cardWidthDp >= 34.dp) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .clip(RoundedCornerShape(3.dp))
-                                                                .background(AccentLive)
-                                                                .padding(horizontal = 3.dp, vertical = 1.dp)
-                                                        ) {
-                                                            Text("LIVE", color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                                        }
-                                                    } else {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(7.dp)
-                                                                .clip(RoundedCornerShape(4.dp))
-                                                                .background(AccentLive)
-                                                        )
-                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(7.dp)
+                                                            .clip(RoundedCornerShape(4.dp))
+                                                            .background(AccentLive)
+                                                    )
                                                 } else {
                                                     Text(
                                                         "•",
@@ -698,6 +687,28 @@ fun EpgScreen(
                                                         maxLines = 1
                                                     )
                                                 }
+                                            } else if (isUltraNarrow) {
+                                                // Narrow slots drop the LIVE badge so the actual show name stays visible
+                                                Text(
+                                                    prog.title,
+                                                    color = TextPrimary,
+                                                    fontSize = 9.5.sp,
+                                                    lineHeight = 11.5.sp,
+                                                    fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
+                                                    maxLines = 3,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                if (isLive) {
+                                                    LinearProgressIndicator(
+                                                        progress = { prog.progressAt(nowMs) },
+                                                        modifier = Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(2.dp)),
+                                                        color = AccentCyan,
+                                                        trackColor = BgCard,
+                                                        gapSize = 0.dp,
+                                                        drawStopIndicator = {}
+                                                    )
+                                                }
                                             } else if (isNarrow) {
                                                 Text(
                                                     prog.title,
@@ -705,19 +716,19 @@ fun EpgScreen(
                                                     fontSize = 11.sp,
                                                     lineHeight = 13.sp,
                                                     fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
-                                                    maxLines = 2,
+                                                    maxLines = 3,
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.fillMaxWidth()
                                                 )
                                                 if (isLive) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .clip(RoundedCornerShape(3.dp))
-                                                            .background(AccentLive)
-                                                            .padding(horizontal = 3.5.dp, vertical = 0.5.dp)
-                                                    ) {
-                                                        Text("LIVE", color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                                    }
+                                                    LinearProgressIndicator(
+                                                        progress = { prog.progressAt(nowMs) },
+                                                        modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),
+                                                        color = AccentCyan,
+                                                        trackColor = BgCard,
+                                                        gapSize = 0.dp,
+                                                        drawStopIndicator = {}
+                                                    )
                                                 } else {
                                                     Text(
                                                         formatCompactTime(prog.startMs, includePeriod = true),
@@ -750,7 +761,7 @@ fun EpgScreen(
                                                                     .background(AccentLive)
                                                                     .padding(horizontal = 3.5.dp, vertical = 0.5.dp)
                                                             ) {
-                                                                Text("LIVE", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                                                Text("LIVE", color = Color.White, fontSize = 7.sp, lineHeight = 8.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                                                             }
                                                         } else if (hasReminder) {
                                                             Icon(
@@ -774,7 +785,9 @@ fun EpgScreen(
                                                             progress = { prog.progressAt(nowMs) },
                                                             modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),
                                                             color = AccentCyan,
-                                                            trackColor = BgCard
+                                                            trackColor = BgCard,
+                                                            gapSize = 0.dp,
+                                                            drawStopIndicator = {}
                                                         )
                                                     }
                                                 }

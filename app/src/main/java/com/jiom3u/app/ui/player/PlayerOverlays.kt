@@ -12,12 +12,17 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -353,8 +358,17 @@ internal fun PlayerControlsOverlay(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.88f), Color.Transparent)))
-                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.9f),
+                                    Color.Black.copy(alpha = 0.5f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 20.dp)
                         .align(Alignment.TopCenter),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -415,7 +429,7 @@ internal fun PlayerControlsOverlay(
                             }
                             Text(
                                 playback.catchupTitle ?: currentProgram?.title ?: channel.group,
-                                color = TextSecondary,
+                                color = Color.White.copy(alpha = 0.85f),
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -473,8 +487,17 @@ internal fun PlayerControlsOverlay(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.58f),
+                                    Color.Black.copy(alpha = 0.92f)
+                                )
+                            )
+                        )
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        .padding(start = 14.dp, end = 14.dp, top = 24.dp, bottom = 12.dp)
                         .align(Alignment.BottomCenter)
                 ) {
                     if (currentProgram != null && playback.catchupTitle == null) {
@@ -504,13 +527,15 @@ internal fun PlayerControlsOverlay(
                             progress = { currentProgram.progressAt(System.currentTimeMillis()) },
                             modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
                             color = AccentCyan,
-                            trackColor = Color.White.copy(alpha = 0.25f)
+                            trackColor = Color.White.copy(alpha = 0.25f),
+                            gapSize = 0.dp,
+                            drawStopIndicator = {}
                         )
                         if (nextProgram != null) {
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 "Next (${timeFmt.format(Date(nextProgram.startMs))}): ${nextProgram.title}",
-                                color = TextSecondary,
+                                color = Color.White.copy(alpha = 0.82f),
                                 fontSize = 10.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -584,7 +609,7 @@ internal fun PlayerControlsOverlay(
                                     Icon(Icons.Default.Audiotrack, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        if (playerState.subtitleTracks.isNotEmpty()) "Audio / CC" else "Audio",
+                                        if (playerState.subtitleTracks.isNotEmpty()) "Track / CC" else "Track",
                                         color = Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium

@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -29,10 +32,15 @@ import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.Tv
@@ -62,6 +70,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jiom3u.app.model.FreeTvSource
@@ -150,12 +159,14 @@ fun SetupScreen(
 
     Scaffold(
         containerColor = BgDeep,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(BgDeep)
+                    .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -220,7 +231,8 @@ fun SetupScreen(
                                 },
                                 fontSize = 10.5.sp,
                                 fontWeight = if (active || done) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -232,6 +244,7 @@ fun SetupScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(BgSurface)
+                    .navigationBarsPadding()
             ) {
                 HorizontalDivider(color = BorderSubtle)
                 Row(
@@ -271,7 +284,9 @@ fun SetupScreen(
                             },
                             color = if (step == 2 || totalChannels > 0) OnAccent else TextPrimary,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(Modifier.width(6.dp))
                         Icon(
@@ -428,9 +443,21 @@ fun SetupScreen(
                                     .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     Icon(Icons.Default.Tv, contentDescription = null, tint = AccentIndigo, modifier = Modifier.size(20.dp))
-                                    Text("JioTV Go (Built-in • Optional)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                                    Text(
+                                        "JioTV Go (Built-in • Optional)",
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                     MiniBadge("3 STEPS", AccentIndigo)
                                 }
 
@@ -531,9 +558,9 @@ fun SetupScreen(
                                 )
                                 Text(
                                     if (totalChannels > 0) {
-                                        "$totalChannels live channels are ready. Here are 4 quick tips to get the best experience:"
+                                        "$totalChannels live channels are ready. Here's a quick overview of everything you can do:"
                                     } else {
-                                        "You can add Free TV, JioTV, or M3U playlists anytime from the Sources tab."
+                                        "You can add Free TV, JioTV, or M3U playlists anytime from Sources. Here's what's inside:"
                                     },
                                     color = TextSecondary,
                                     fontSize = 13.sp,
@@ -547,7 +574,15 @@ fun SetupScreen(
                                 icon = Icons.Default.Swipe,
                                 accent = AccentCyan,
                                 title = "Quick Player Gestures",
-                                text = "Swipe left/right to switch channels. Swipe up/down on the left side for Brightness, right side for Volume."
+                                text = "Swipe left/right to switch channels (with logo banner). Swipe up/down on the left for Brightness, right for Volume."
+                            )
+                        }
+                        item {
+                            SetupTipCard(
+                                icon = Icons.Default.PictureInPictureAlt,
+                                accent = AccentIndigo,
+                                title = "Mini-Player & Picture-in-Picture",
+                                text = "Watch inside Live TV or Guide, expand to fullscreen, or multitask in PiP with Prev / Play-Pause / Next buttons."
                             )
                         }
                         item {
@@ -563,15 +598,47 @@ fun SetupScreen(
                                 icon = Icons.Default.DataSaverOn,
                                 accent = AccentAmber,
                                 title = "Save Mobile Data",
-                                text = "Open Settings → Data Usage Control to cap mobile data at 480p/360p or enable \"HD only on Wi-Fi\"."
+                                text = "Open Settings → Data Usage Control to cap mobile data at 720p/480p/360p or enable \"HD only on Wi-Fi\"."
                             )
                         }
                         item {
                             SetupTipCard(
                                 icon = Icons.Default.NotificationsActive,
+                                accent = AccentCyan,
+                                title = "36h Guide, Reminders & Free EPG",
+                                text = "Tap any upcoming show in Guide for a reminder. Free TV EPG works for India (tvepg) and other countries (url-tvg)."
+                            )
+                        }
+                        item {
+                            SetupTipCard(
+                                icon = Icons.Default.Edit,
+                                accent = AccentGreen,
+                                title = "Organize Channels & Long-Press Menu",
+                                text = "Long-press any channel to rename, favorite, move category, hide, lock with PIN, or pin it to the top."
+                            )
+                        }
+                        item {
+                            SetupTipCard(
+                                icon = Icons.Default.NetworkCheck,
+                                accent = AccentAmber,
+                                title = "Dead Channel Checker & Filters",
+                                text = "Filter by Category, Language, or Favorites. In Sources, tap Check Dead to find & hide broken free links."
+                            )
+                        }
+                        item {
+                            SetupTipCard(
+                                icon = Icons.Default.Palette,
                                 accent = AccentIndigo,
-                                title = "Program Reminders & Free EPG",
-                                text = "Tap any upcoming show in Guide to set a reminder. You can always re-open this guide from Settings."
+                                title = "5 Material You Themes",
+                                text = "Switch between System, Light, Dusk, Dark, and OLED pure black with Android 12+ wallpaper Dynamic Colors."
+                            )
+                        }
+                        item {
+                            SetupTipCard(
+                                icon = Icons.Default.Lock,
+                                accent = AccentLive,
+                                title = "PIN Lock, Auto-Resume & Updates",
+                                text = "Set a 4-digit App PIN, auto-play your last channel on launch, share Diagnostics logs, and update right in-app."
                             )
                         }
                     }
@@ -654,15 +721,31 @@ private fun MiniStepRow(
         }
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = if (done) AccentGreen else TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = TextMuted, fontSize = 10.5.sp, maxLines = 1)
+            Text(
+                title,
+                color = if (done) AccentGreen else TextPrimary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                subtitle,
+                color = TextMuted,
+                fontSize = 10.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         if (!done) {
+            Spacer(Modifier.width(8.dp))
             Text(
                 actionLabel,
                 color = if (enabled) OnAccent else TextMuted,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier
                     .clip(RoundedCornerShape(9.dp))
                     .background(if (enabled) AccentCyan else BgCard)
@@ -699,7 +782,7 @@ private fun SetupTipCard(
             Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
         }
         Spacer(Modifier.width(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
             Text(text, color = TextSecondary, fontSize = 12.sp, lineHeight = 16.5.sp)
         }
@@ -742,15 +825,30 @@ private fun SetupSourceCard(
             Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                MiniBadge(badge, accent)
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(subtitle, color = TextSecondary, fontSize = 11.5.sp, maxLines = 2)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            MiniBadge(badge, accent)
+            Text(
+                title,
+                color = TextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                subtitle,
+                color = TextSecondary,
+                fontSize = 11.5.sp,
+                lineHeight = 15.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(10.dp))
         when {
             isLoading -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = accent)
             isAdded -> Icon(Icons.Default.CheckCircle, contentDescription = "Added", tint = accent, modifier = Modifier.size(22.dp))
@@ -759,6 +857,8 @@ private fun SetupSourceCard(
                 color = accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .background(accent.copy(alpha = 0.14f))

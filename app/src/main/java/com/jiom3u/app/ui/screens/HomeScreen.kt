@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -36,6 +38,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -116,7 +120,10 @@ fun HomeScreen(
 ) {
     var searchExpanded by remember { mutableStateOf(false) }
     var bannerDismissed by remember { mutableStateOf(false) }
-    val timeFmt = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
+    var categoryMenuOpen by remember { mutableStateOf(false) }
+    var languageMenuOpen by remember { mutableStateOf(false) }
+    val showSourceBadge = remember(playlists) { playlists.count { it.enabled } > 1 }
+    val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
 
     Column(
         modifier = Modifier
@@ -240,44 +247,141 @@ fun HomeScreen(
             }
         }
 
-        // Category filter chips
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Compact 1-row Category + Language Dropdown Filter Bar (matches Guide tab)
+        val hasActiveFilter = selectedCategory != "All" || selectedLanguage != "All"
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            items(categories, key = { "cat_$it" }) { cat ->
-                FilterChip(
-                    selected = selectedCategory == cat,
-                    onClick = { onSelectCategory(cat) },
-                    label = { Text(cat, fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = AccentCyan.copy(alpha = 0.22f),
-                        selectedLabelColor = AccentCyan
+            Box(modifier = Modifier.weight(1f)) {
+                val catActive = selectedCategory != "All"
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(if (catActive) AccentCyan.copy(alpha = 0.16f) else BgCard)
+                        .border(1.dp, if (catActive) AccentCyan else BorderSubtle, RoundedCornerShape(11.dp))
+                        .clickable { categoryMenuOpen = true }
+                        .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (selectedCategory == "All") "Category: All" else selectedCategory,
+                        color = if (catActive) AccentCyan else TextPrimary,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (catActive) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                )
-            }
-        }
-
-        // Language filter chips
-        if (languages.size > 1) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(languages, key = { "lang_$it" }) { lang ->
-                    FilterChip(
-                        selected = selectedLanguage == lang,
-                        onClick = { onSelectLanguage(lang) },
-                        label = {
-                            Text(
-                                if (lang == "All") "All Languages" else lang,
-                                fontSize = 11.5.sp
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AccentIndigo.copy(alpha = 0.25f),
-                            selectedLabelColor = AccentIndigo
+                    Icon(
+                        Icons.Default.ArrowDropDown,
+                        contentDescription = "Select Category",
+                        tint = if (catActive) AccentCyan else TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = categoryMenuOpen,
+                    onDismissRequest = { categoryMenuOpen = false },
+                    modifier = Modifier.background(BgCard).heightIn(max = 320.dp)
+                ) {
+                    categories.forEach { cat ->
+                        val isSel = cat == selectedCategory
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    cat,
+                                    color = if (isSel) AccentCyan else TextPrimary,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 13.sp
+                                )
+                            },
+                            onClick = {
+                                categoryMenuOpen = false
+                                onSelectCategory(cat)
+                            }
                         )
+                    }
+                }
+            }
+
+            if (languages.size > 1) {
+                Box(modifier = Modifier.weight(1f)) {
+                    val langActive = selectedLanguage != "All"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(if (langActive) AccentIndigo.copy(alpha = 0.22f) else BgCard)
+                            .border(1.dp, if (langActive) AccentIndigo else BorderSubtle, RoundedCornerShape(11.dp))
+                            .clickable { languageMenuOpen = true }
+                            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (selectedLanguage == "All") "Language: All" else selectedLanguage,
+                            color = if (langActive) AccentIndigo else TextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (langActive) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            Icons.Default.ArrowDropDown,
+                            contentDescription = "Select Language",
+                            tint = if (langActive) AccentIndigo else TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = languageMenuOpen,
+                        onDismissRequest = { languageMenuOpen = false },
+                        modifier = Modifier.background(BgCard).heightIn(max = 320.dp)
+                    ) {
+                        languages.forEach { lang ->
+                            val isSel = lang == selectedLanguage
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (lang == "All") "All Languages" else lang,
+                                        color = if (isSel) AccentIndigo else TextPrimary,
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                        fontSize = 13.sp
+                                    )
+                                },
+                                onClick = {
+                                    languageMenuOpen = false
+                                    onSelectLanguage(lang)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (hasActiveFilter) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BgElevated)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                        .clickable {
+                            onSelectCategory("All")
+                            onSelectLanguage("All")
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Clear Filters",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
@@ -324,65 +428,65 @@ fun HomeScreen(
             }
         }
 
-        // Continue Watching row
+        // Compact Continue Watching strip
         if (recentChannels.isNotEmpty() && searchQuery.isBlank() && selectedCategory == "All") {
-            Text(
-                "Recently Watched",
-                style = MaterialTheme.typography.titleSmall,
-                color = TextSecondary,
-                modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp)
-            )
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                item {
+                    Text(
+                        "RECENT",
+                        color = TextMuted,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    )
+                }
                 items(recentChannels, key = { "rec_${it.id}" }) { ch ->
-                    val recNow = nowPlayingLookup(ch)
                     val isPlaying = ch.id == activeChannelId
                     Row(
                         modifier = Modifier
-                            .width(182.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .width(142.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(if (isPlaying) AccentCyan.copy(alpha = 0.16f) else BgCard)
                             .border(
-                                width = if (isPlaying) 1.6.dp else 1.dp,
+                                width = if (isPlaying) 1.4.dp else 0.8.dp,
                                 color = if (isPlaying) AccentCyan else BorderSubtle,
-                                shape = RoundedCornerShape(12.dp)
+                                shape = RoundedCornerShape(10.dp)
                             )
                             .clickable { onPlayChannel(ch) }
-                            .padding(8.dp),
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ChannelLogoBox(ch, sizeDp = 44, isHighlighted = isPlaying)
-                        Spacer(Modifier.width(9.dp))
+                        ChannelLogoBox(ch, sizeDp = 28, isHighlighted = isPlaying)
+                        Spacer(Modifier.width(7.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 ch.name,
                                 color = if (isPlaying) AccentCyan else TextPrimary,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                if (isPlaying) "PLAYING NOW" else (recNow?.title ?: ch.group),
-                                color = when {
-                                    isPlaying -> AccentGreen
-                                    recNow != null -> AccentCyan.copy(alpha = 0.9f)
-                                    else -> TextMuted
-                                },
-                                fontSize = 10.sp,
-                                fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (isPlaying) {
+                                Text(
+                                    "PLAYING",
+                                    color = AccentGreen,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(2.dp))
 
         if (channels.isEmpty() && isLoadingFreeChannels) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -400,10 +504,10 @@ fun HomeScreen(
             )
         } else if (preferGridView) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 122.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                columns = GridCells.Adaptive(minSize = 116.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 items(channels, key = { it.id }) { ch ->
@@ -425,8 +529,8 @@ fun HomeScreen(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 items(channels, key = { it.id }) { ch ->
@@ -442,6 +546,7 @@ fun HomeScreen(
                         nowProgram = nowProg,
                         nextProgram = nextProg,
                         isPlaying = ch.id == activeChannelId,
+                        showSourceBadge = showSourceBadge,
                         timeFmt = timeFmt,
                         onClick = { onPlayChannel(ch) },
                         onLongClick = { onEditChannel(ch) },
@@ -465,80 +570,87 @@ private fun ChannelGridCard(
 ) {
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(13.dp))
             .background(if (isPlaying) AccentCyan.copy(alpha = 0.16f) else BgCard)
             .border(
-                width = if (isPlaying) 1.8.dp else 1.dp,
+                width = if (isPlaying) 1.6.dp else 0.8.dp,
                 color = if (isPlaying) AccentCyan else BorderSubtle,
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(13.dp)
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(10.dp),
+            .padding(horizontal = 8.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            ChannelLogoBox(channel, sizeDp = 64, isHighlighted = isPlaying, modifier = Modifier.align(Alignment.Center))
+        // Dedicated badge row above the logo so PLAY/HD never overlaps the logo box
+        Row(
+            modifier = Modifier.fillMaxWidth().height(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            when {
+                isPlaying -> Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(AccentGreen)
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                ) {
+                    Text("PLAY", color = BgDeep, fontSize = 7.5.sp, lineHeight = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+                }
+                channel.isHd -> Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(AccentCyan.copy(alpha = 0.2f))
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                ) {
+                    Text("HD", color = AccentCyan, fontSize = 7.5.sp, lineHeight = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                }
+                else -> Spacer(Modifier.width(1.dp))
+            }
             if (channel.isFavorite) {
                 Icon(
                     Icons.Default.Favorite,
                     contentDescription = null,
                     tint = AccentLive,
-                    modifier = Modifier.align(Alignment.TopEnd).size(14.dp)
+                    modifier = Modifier.size(13.dp)
                 )
             }
-            if (isPlaying) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(AccentGreen)
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                ) {
-                    Text("PLAY", color = BgDeep, fontSize = 7.5.sp, fontWeight = FontWeight.ExtraBold)
-                }
-            } else if (channel.isHd) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(AccentCyan.copy(alpha = 0.2f))
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                ) {
-                    Text("HD", color = AccentCyan, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                }
-            }
         }
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(2.dp))
+        ChannelLogoBox(channel, sizeDp = 52, isHighlighted = isPlaying)
+        Spacer(Modifier.height(6.dp))
         Text(
             channel.name,
             color = if (isPlaying) AccentCyan else TextPrimary,
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(2.dp))
         if (nowProgram != null) {
             Text(
                 nowProgram.title,
                 color = AccentCyan,
-                fontSize = 10.5.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                "${timeFmt.format(Date(nowProgram.startMs))} - ${timeFmt.format(Date(nowProgram.endMs))}",
+                formatShortProgramRange(nowProgram.startMs, nowProgram.endMs, timeFmt),
                 color = TextMuted,
                 fontSize = 9.sp,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(4.dp))
             LinearProgressIndicator(
                 progress = { nowProgram.progressAt(System.currentTimeMillis()) },
                 modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),
                 color = AccentCyan,
-                trackColor = BgElevated
+                trackColor = BgElevated,
+                gapSize = 0.dp,
+                drawStopIndicator = {}
             )
         } else {
             Text(
@@ -548,9 +660,9 @@ private fun ChannelGridCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
-                if (channel.isJioChannel) "Loading guide..." else "No guide data",
+                if (channel.isJioChannel) "Loading..." else "No guide",
                 color = TextMuted.copy(alpha = 0.7f),
                 fontSize = 9.sp,
                 maxLines = 1
@@ -566,6 +678,7 @@ private fun ChannelListRow(
     nowProgram: EpgProgram?,
     nextProgram: EpgProgram?,
     isPlaying: Boolean,
+    showSourceBadge: Boolean,
     timeFmt: SimpleDateFormat,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -574,28 +687,28 @@ private fun ChannelListRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(13.dp))
             .background(if (isPlaying) AccentCyan.copy(alpha = 0.14f) else BgCard)
             .border(
-                width = if (isPlaying) 1.8.dp else 1.dp,
-                color = if (isPlaying) AccentCyan else BorderSubtle,
-                shape = RoundedCornerShape(14.dp)
+                width = if (isPlaying) 1.6.dp else 0.7.dp,
+                color = if (isPlaying) AccentCyan else BorderSubtle.copy(alpha = 0.75f),
+                shape = RoundedCornerShape(13.dp)
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 11.dp, vertical = 10.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ChannelLogoBox(channel, sizeDp = 58, isHighlighted = isPlaying)
-            Spacer(Modifier.width(12.dp))
+            ChannelLogoBox(channel, sizeDp = 50, isHighlighted = isPlaying)
+            Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         channel.name,
                         color = if (isPlaying) AccentCyan else TextPrimary,
-                        fontSize = 14.5.sp,
+                        fontSize = 14.sp,
                         fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -603,41 +716,41 @@ private fun ChannelListRow(
                     )
                     if (isPlaying) MiniBadge("PLAYING", AccentGreen)
                     if (channel.isHd) MiniBadge("HD", AccentCyan)
-                    if (channel.isJioChannel) MiniBadge("JIO", AccentIndigo)
+                    if (showSourceBadge && channel.isJioChannel) MiniBadge("JIO", AccentIndigo)
                     if (channel.isCatchupAvailable) MiniBadge("7D", AccentGreen)
                     if (channel.isProtected) MiniBadge("LOCK", AccentAmber)
                 }
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(1.dp))
                 Text(
                     buildString {
                         append(channel.group)
                         if (channel.language.isNotBlank()) append(" • ${channel.language}")
                     },
                     color = if (isPlaying) TextSecondary else TextMuted,
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(34.dp)) {
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(32.dp)) {
                 Icon(
                     if (channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     contentDescription = "Favorite",
                     tint = if (channel.isFavorite) AccentLive else TextMuted,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
 
-        // Live EPG guide strip directly below channel
-        Spacer(Modifier.height(8.dp))
+        // Sleek flat live EPG guide strip directly below channel
+        Spacer(Modifier.height(6.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(9.dp))
-                .background(if (isPlaying) BgCard.copy(alpha = 0.8f) else BgElevated.copy(alpha = 0.72f))
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (isPlaying) BgCard.copy(alpha = 0.72f) else BgElevated.copy(alpha = 0.45f))
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(2.5.dp)
         ) {
             if (nowProgram != null) {
                 Row(
@@ -651,38 +764,43 @@ private fun ChannelListRow(
                             .background(AccentLive)
                             .padding(horizontal = 4.dp, vertical = 1.dp)
                     ) {
-                        Text("NOW", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                        Text("NOW", color = Color.White, fontSize = 7.5.sp, lineHeight = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                     Text(
                         nowProgram.title,
                         color = TextPrimary,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        "${timeFmt.format(Date(nowProgram.startMs))}–${timeFmt.format(Date(nowProgram.endMs))}",
+                        formatShortProgramRange(nowProgram.startMs, nowProgram.endMs, timeFmt),
                         color = AccentCyan,
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
                 LinearProgressIndicator(
                     progress = { nowProgram.progressAt(System.currentTimeMillis()) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp)
+                        .height(2.5.dp)
                         .clip(RoundedCornerShape(2.dp)),
                     color = AccentCyan,
-                    trackColor = BgCard
+                    trackColor = BgCard,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {}
                 )
                 if (nextProgram != null) {
                     Text(
-                        "Next • ${timeFmt.format(Date(nextProgram.startMs))}: ${nextProgram.title}",
+                        "Next • ${formatShortTime(nextProgram.startMs, timeFmt)}: ${nextProgram.title}",
                         color = TextSecondary,
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -691,10 +809,26 @@ private fun ChannelListRow(
                 Text(
                     if (channel.isJioChannel) "Live Guide loading..." else "No EPG guide available",
                     color = TextMuted,
-                    fontSize = 11.sp
+                    fontSize = 10.5.sp
                 )
             }
         }
+    }
+}
+
+private fun formatShortTime(ms: Long, timeFmt: SimpleDateFormat): String {
+    return timeFmt.format(Date(ms)).lowercase(Locale.getDefault())
+}
+
+private fun formatShortProgramRange(startMs: Long, endMs: Long, timeFmt: SimpleDateFormat): String {
+    val start = timeFmt.format(Date(startMs)).lowercase(Locale.getDefault())
+    val end = timeFmt.format(Date(endMs)).lowercase(Locale.getDefault())
+    val startParts = start.split(" ")
+    val endParts = end.split(" ")
+    return if (startParts.size == 2 && endParts.size == 2 && startParts[1] == endParts[1]) {
+        "${startParts[0]}–${endParts[0]} ${endParts[1]}"
+    } else {
+        "$start–$end"
     }
 }
 
@@ -741,9 +875,17 @@ fun MiniBadge(label: String, color: Color) {
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
             .background(color.copy(alpha = 0.16f))
-            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .padding(horizontal = 5.dp, vertical = 1.5.dp)
     ) {
-        Text(label, color = color, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Text(
+            label,
+            color = color,
+            fontSize = 9.sp,
+            lineHeight = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 

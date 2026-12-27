@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -109,6 +111,7 @@ fun SettingsScreen(
     var freeEpgUrlDraft by remember(settings.customFreeEpgUrl) { mutableStateOf(settings.customFreeEpgUrl) }
     var showPinDialog by remember { mutableStateOf(false) }
     var showPublicLanWarning by remember { mutableStateOf(false) }
+    var showAdvancedServer by remember { mutableStateOf(settings.jioUseRemoteServer || settings.jioPublicLan) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var logsVersion by remember { mutableIntStateOf(0) }
     var copiedFeedback by remember { mutableStateOf(false) }
@@ -218,58 +221,7 @@ fun SettingsScreen(
                     checked = settings.jioAutoStart,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(jioAutoStart = v) } }
                 )
-                SwitchRow(
-                    title = "Use remote JioTV Go server",
-                    subtitle = "Connect to Termux / PC / VPS instead of built-in binary",
-                    checked = settings.jioUseRemoteServer,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(jioUseRemoteServer = v) } }
-                )
-                if (settings.jioUseRemoteServer) {
-                    OutlinedTextField(
-                        value = remoteUrlDraft,
-                        onValueChange = { remoteUrlDraft = it },
-                        label = { Text("Remote Server URL") },
-                        placeholder = { Text("http://192.168.1.10:5001") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    OutlinedTextField(
-                        value = portDraft,
-                        onValueChange = { portDraft = it.filter { c -> c.isDigit() }.take(5) },
-                        label = { Text("Local Server Port") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    SwitchRow(
-                        title = "Expose on local Wi-Fi (0.0.0.0)",
-                        subtitle = "Share JioTV Go M3U playlist with other devices on LAN (no password)",
-                        checked = settings.jioPublicLan,
-                        onCheckedChange = { v ->
-                            if (v) showPublicLanWarning = true
-                            else onUpdateSettings { it.copy(jioPublicLan = false) }
-                        }
-                    )
-                    if (settings.jioPublicLan) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(AccentAmber.copy(alpha = 0.14f))
-                                .border(1.dp, AccentAmber.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.Warning, contentDescription = null, tint = AccentAmber, modifier = Modifier.size(16.dp))
-                            Text(
-                                "Security Warning: Anyone on the same Wi-Fi/LAN can access your logged-in JioTV Go server on port $portDraft.",
-                                color = AccentAmber,
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp
-                            )
-                        }
-                    }
+                if (!settings.jioUseRemoteServer) {
                     SwitchRow(
                         title = "Enable DRM (Widevine)",
                         subtitle = "Required for encrypted JioTV channels",
@@ -282,19 +234,110 @@ fun SettingsScreen(
                         checked = settings.jioEnableEpg,
                         onCheckedChange = { v -> onUpdateSettings { it.copy(jioEnableEpg = v) } }
                     )
-                    SwitchRow(
-                        title = "Direct TS streaming",
-                        subtitle = "Disable TS proxy handler to reduce CPU/battery load",
-                        checked = settings.jioDisableTsHandler,
-                        onCheckedChange = { v -> onUpdateSettings { it.copy(jioDisableTsHandler = v) } }
+                }
+
+                // Collapsible Advanced Server Options
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BgElevated.copy(alpha = 0.7f))
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                        .clickable { showAdvancedServer = !showAdvancedServer }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Advanced Server Options",
+                            color = TextPrimary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Remote server, port, LAN access, TS mode & filters",
+                            color = TextMuted,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        if (showAdvancedServer) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (showAdvancedServer) "Collapse" else "Expand",
+                        tint = AccentCyan,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                SwitchRow(
-                    title = "Hide subscription-only channels",
-                    subtitle = "Filter out channels requiring extra Jio add-on plans",
-                    checked = settings.jioHideSubscriptionChannels,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(jioHideSubscriptionChannels = v) } }
-                )
+
+                if (showAdvancedServer) {
+                    SwitchRow(
+                        title = "Use remote JioTV Go server",
+                        subtitle = "Connect to Termux / PC / VPS instead of built-in binary",
+                        checked = settings.jioUseRemoteServer,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(jioUseRemoteServer = v) } }
+                    )
+                    if (settings.jioUseRemoteServer) {
+                        OutlinedTextField(
+                            value = remoteUrlDraft,
+                            onValueChange = { remoteUrlDraft = it },
+                            label = { Text("Remote Server URL") },
+                            placeholder = { Text("http://192.168.1.10:5001") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = portDraft,
+                            onValueChange = { portDraft = it.filter { c -> c.isDigit() }.take(5) },
+                            label = { Text("Local Server Port") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        SwitchRow(
+                            title = "Expose on local Wi-Fi (0.0.0.0)",
+                            subtitle = "Share JioTV Go M3U playlist with other devices on LAN (no password)",
+                            checked = settings.jioPublicLan,
+                            onCheckedChange = { v ->
+                                if (v) showPublicLanWarning = true
+                                else onUpdateSettings { it.copy(jioPublicLan = false) }
+                            }
+                        )
+                        if (settings.jioPublicLan) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(AccentAmber.copy(alpha = 0.14f))
+                                    .border(1.dp, AccentAmber.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = AccentAmber, modifier = Modifier.size(16.dp))
+                                Text(
+                                    "Security Warning: Anyone on the same Wi-Fi/LAN can access your logged-in JioTV Go server on port $portDraft.",
+                                    color = AccentAmber,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp
+                                )
+                            }
+                        }
+                        SwitchRow(
+                            title = "Direct TS streaming",
+                            subtitle = "Disable TS proxy handler to reduce CPU/battery load",
+                            checked = settings.jioDisableTsHandler,
+                            onCheckedChange = { v -> onUpdateSettings { it.copy(jioDisableTsHandler = v) } }
+                        )
+                    }
+                    SwitchRow(
+                        title = "Hide subscription-only channels",
+                        subtitle = "Filter out channels requiring extra Jio add-on plans",
+                        checked = settings.jioHideSubscriptionChannels,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(jioHideSubscriptionChannels = v) } }
+                    )
+                }
 
                 Text("Default JioTV Quality", color = TextSecondary, fontSize = 12.sp)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
