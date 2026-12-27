@@ -1,18 +1,18 @@
 {
-  "versionName": "1.22.2",
-  "versionCode": 31,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.22.2/JioM3U-IPTV-v1.22.2.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.22.2",
-  "sizeBytes": 18489078,
-  "notes": "Release v1.22.2: add Telegram support group and GitHub links in Settings and Setup Wizard",
+  "versionName": "1.23.0",
+  "versionCode": 32,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.23.0/JioM3U-IPTV-v1.23.0.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.23.0",
+  "sizeBytes": 18508666,
+  "notes": "Release v1.23.0: Backup & Restore (safe JSON + optional AES-256 encrypted Xtream), prominent Telegram/GitHub card on Setup Step 1, and Telegram channel auto-publish",
   "abiApks": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.22.2/JioM3U-IPTV-v1.22.2-arm64-v8a.apk",
-      "sizeBytes": 11199985
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.23.0/JioM3U-IPTV-v1.23.0-arm64-v8a.apk",
+      "sizeBytes": 11219577
     },
     "armeabi-v7a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.22.2/JioM3U-IPTV-v1.22.2-armeabi-v7a.apk",
-      "sizeBytes": 11518697
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.23.0/JioM3U-IPTV-v1.23.0-armeabi-v7a.apk",
+      "sizeBytes": 11538285
     }
   }
 }
