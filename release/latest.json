@@ -1,18 +1,18 @@
 {
-  "versionName": "1.23.0",
-  "versionCode": 32,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.23.0/JioM3U-IPTV-v1.23.0.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.23.0",
-  "sizeBytes": 18508666,
-  "notes": "Release v1.23.0: Backup & Restore (safe JSON + optional AES-256 encrypted Xtream), prominent Telegram/GitHub card on Setup Step 1, and Telegram channel auto-publish",
+  "versionName": "1.24.0",
+  "versionCode": 33,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.24.0/JioM3U-IPTV-v1.24.0.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.24.0",
+  "sizeBytes": 18513054,
+  "notes": "Release v1.24.0: Full -24h/+36h EPG with moving red LIVE line, catch-up playback (non-playable grayed out), dynamic sharp rectangular program posters in Guide & Player, Player Drawer dropdowns + swipeable EPG, interactive seekbar, and 3s channel-switch info banner",
   "abiApks": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.23.0/JioM3U-IPTV-v1.23.0-arm64-v8a.apk",
-      "sizeBytes": 11219577
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.24.0/JioM3U-IPTV-v1.24.0-arm64-v8a.apk",
+      "sizeBytes": 11223961
     },
     "armeabi-v7a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.23.0/JioM3U-IPTV-v1.23.0-armeabi-v7a.apk",
-      "sizeBytes": 11538285
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.24.0/JioM3U-IPTV-v1.24.0-armeabi-v7a.apk",
+      "sizeBytes": 11542673
     }
   }
 }
