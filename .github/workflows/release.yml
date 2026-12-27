@@ -360,15 +360,15 @@ jobs:
               (f"dist/JioM3U-IPTV-{tag}.apk", f"📦 JioM3U IPTV {tag} (Universal) — Works on all Android devices"),
           ]
           for path, caption in uploads:
-              p = pathlib.Path(path)
+              p = pathlib.Path(path).resolve()
               if not p.is_file():
                   print(f"Skipping missing APK: {path}")
                   continue
               doc_resp = subprocess.check_output([
                   "curl", "-sS", "-X", "POST", f"{base_api}/sendDocument",
-                  "-F", f"chat_id={chat_id}",
-                  "-F", f"document=@{path}",
-                  "-F", f"caption={caption}",
+                  "--form-string", f"chat_id={chat_id}",
+                  "-F", f"document=@{p};type=application/vnd.android.package-archive",
+                  "--form-string", f"caption={caption}",
               ]).decode("utf-8", errors="replace")
               doc_json = json.loads(doc_resp)
               if doc_json.get("ok"):
