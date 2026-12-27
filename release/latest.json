@@ -1,18 +1,18 @@
 {
-  "versionName": "1.24.1",
-  "versionCode": 34,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.24.1/JioM3U-IPTV-v1.24.1.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.24.1",
-  "sizeBytes": 18525534,
-  "notes": "v1.24.1: Fix catch-up playback, OOM crash, 16:9 poster fitting, player drawer posters, and LIVE seekbar button",
+  "versionName": "1.25.0",
+  "versionCode": 35,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.25.0/JioM3U-IPTV-v1.25.0.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.25.0",
+  "sizeBytes": 18525230,
+  "notes": "v1.25.0: Default audio language setting, rounded posters with fallback, sleek 4dp seekbar, fixed player/drawer header insets, and Guide/Home UI polish",
   "abiApks": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.24.1/JioM3U-IPTV-v1.24.1-arm64-v8a.apk",
-      "sizeBytes": 11236445
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.25.0/JioM3U-IPTV-v1.25.0-arm64-v8a.apk",
+      "sizeBytes": 11236141
     },
     "armeabi-v7a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.24.1/JioM3U-IPTV-v1.24.1-armeabi-v7a.apk",
-      "sizeBytes": 11555153
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.25.0/JioM3U-IPTV-v1.25.0-armeabi-v7a.apk",
+      "sizeBytes": 11554849
     }
   }
 }
