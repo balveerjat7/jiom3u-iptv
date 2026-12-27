@@ -47,6 +47,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaStyleNotificationHelper
 import com.jiom3u.app.MainActivity
+import com.jiom3u.app.model.AudioLanguageOptions
 import com.jiom3u.app.model.StreamFormatResolver
 import com.jiom3u.app.ui.ActivePlayback
 import kotlinx.coroutines.delay
@@ -126,7 +127,24 @@ class SharedPlayerState(
     var durationMs by mutableStateOf(0L)
         internal set
     private var lastMaxVideoHeight: Int = Int.MAX_VALUE
+    internal var preferredAudioLanguage: String = "auto"
+    internal var manualAudioOverride: Boolean = false
     private var onAudioOnlyToggleCallback: ((Boolean) -> Unit)? = null
+
+    internal fun applyPreferredAudioLanguage(langCode: String) {
+        preferredAudioLanguage = langCode
+        val codes = AudioLanguageOptions.preferredExoCodes(langCode)
+        val builder = exoPlayer.trackSelectionParameters.buildUpon()
+        if (!manualAudioOverride) {
+            builder.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+        }
+        if (codes.isEmpty()) {
+            builder.setPreferredAudioLanguages()
+        } else {
+            builder.setPreferredAudioLanguages(*codes.toTypedArray())
+        }
+        exoPlayer.trackSelectionParameters = builder.build()
+    }
 
     fun refreshPlaybackPosition() {
         val dur = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
@@ -202,14 +220,17 @@ class SharedPlayerState(
 
     fun selectAudioAuto() {
         selectedAudioId = null
+        manualAudioOverride = false
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
             .buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .build()
+        applyPreferredAudioLanguage(preferredAudioLanguage)
     }
 
     fun selectAudio(track: AudioTrackOption) {
         selectedAudioId = track.id
+        manualAudioOverride = true
         isMuted = false
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
             .buildUpon()
@@ -275,6 +296,7 @@ fun rememberSharedPlayerState(
     audioOnly: Boolean = false,
     maxVideoHeight: Int = Int.MAX_VALUE,
     dataLimitLabel: String? = null,
+    defaultAudioLanguage: String = "auto",
     onAudioOnlyChange: (Boolean) -> Unit = {},
     onSwitchChannel: (Int) -> Unit = {}
 ): SharedPlayerState {
@@ -352,13 +374,17 @@ fun rememberSharedPlayerState(
         ).apply {
             bindAudioOnlyCallback { currentOnAudioOnlyChange(it) }
             applyVideoConstraints(audioOnly = audioOnly, maxVideoHeight = maxVideoHeight)
+            applyPreferredAudioLanguage(defaultAudioLanguage)
             activeDataLimitLabel = dataLimitLabel
         }
     }
 
-    LaunchedEffect(state, audioOnly, maxVideoHeight, dataLimitLabel) {
+    LaunchedEffect(state, audioOnly, maxVideoHeight, dataLimitLabel, defaultAudioLanguage) {
         state.bindAudioOnlyCallback { currentOnAudioOnlyChange(it) }
         state.applyVideoConstraints(audioOnly = audioOnly, maxVideoHeight = maxVideoHeight)
+        if (!state.manualAudioOverride) {
+            state.applyPreferredAudioLanguage(defaultAudioLanguage)
+        }
         state.activeDataLimitLabel = dataLimitLabel
     }
 
@@ -566,6 +592,25 @@ fun rememberSharedPlayerState(
                 state.audioTracks = parsedAudio
                 state.subtitleTracks = parsedSubtitles
                 state.videoTracks = parsedVideo.distinctBy { it.height }.sortedByDescending { it.height }
+                val prefLang = state.preferredAudioLanguage
+                if (!state.manualAudioOverride && !prefLang.equals("auto", ignoreCase = true) && parsedAudio.size > 1) {
+                    val alreadyMatches = parsedAudio.any { opt ->
+                        opt.isSelected && AudioLanguageOptions.matchesTrack(prefLang, null, opt.label)
+                    }
+                    if (!alreadyMatches) {
+                        val fallbackMatch = parsedAudio.firstOrNull { opt ->
+                            AudioLanguageOptions.matchesTrack(prefLang, null, opt.label)
+                        }
+                        if (fallbackMatch != null) {
+                            state.selectedAudioId = fallbackMatch.id
+                            state.exoPlayer.trackSelectionParameters = state.exoPlayer.trackSelectionParameters
+                                .buildUpon()
+                                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                .setOverrideForType(TrackSelectionOverride(fallbackMatch.trackGroup, listOf(fallbackMatch.trackIndex)))
+                                .build()
+                        }
+                    }
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {

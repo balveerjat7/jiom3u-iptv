@@ -449,6 +449,7 @@ fun HomeScreen(
                     Row(
                         modifier = Modifier
                             .width(142.dp)
+                            .height(42.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (isPlaying) AccentCyan.copy(alpha = 0.16f) else BgCard)
                             .border(
@@ -457,30 +458,29 @@ fun HomeScreen(
                                 shape = RoundedCornerShape(10.dp)
                             )
                             .clickable { onPlayChannel(ch) }
-                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                            .padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ChannelLogoBox(ch, sizeDp = 28, isHighlighted = isPlaying)
                         Spacer(Modifier.width(7.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                ch.name,
-                                color = if (isPlaying) AccentCyan else TextPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        if (isPlaying) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(AccentGreen)
                             )
-                            if (isPlaying) {
-                                Text(
-                                    "PLAYING",
-                                    color = AccentGreen,
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
+                            Spacer(Modifier.width(5.dp))
                         }
+                        Text(
+                            ch.name,
+                            color = if (isPlaying) AccentCyan else TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }

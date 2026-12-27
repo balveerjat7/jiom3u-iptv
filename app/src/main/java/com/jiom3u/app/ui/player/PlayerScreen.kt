@@ -180,6 +180,7 @@ fun PlayerScreen(
     DisposableEffect(Unit) {
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         activity?.window?.let { win ->
+            WindowCompat.setDecorFitsSystemWindows(win, false)
             val ctrl = WindowCompat.getInsetsController(win, win.decorView)
             ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             ctrl.hide(WindowInsetsCompat.Type.systemBars())

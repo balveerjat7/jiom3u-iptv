@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,7 +74,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -317,6 +318,7 @@ internal fun BoxScope.PlayerGestureHud(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PlayerControlsOverlay(
     visible: Boolean,
@@ -371,14 +373,15 @@ internal fun PlayerControlsOverlay(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.Black.copy(alpha = 0.9f),
-                                    Color.Black.copy(alpha = 0.5f),
+                                    Color.Black.copy(alpha = 0.94f),
+                                    Color.Black.copy(alpha = 0.6f),
                                     Color.Transparent
                                 )
                             )
                         )
+                        .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
                         .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                        .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 20.dp)
+                        .padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 18.dp)
                         .align(Alignment.TopCenter),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -386,8 +389,16 @@ internal fun PlayerControlsOverlay(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Minimize to Home", tint = Color.White)
                     }
                     if (channel.logoUrl.isNotBlank()) {
+                        val logoCtx = androidx.compose.ui.platform.LocalContext.current
+                        val topLogoReq = remember(channel.logoUrl) {
+                            coil.request.ImageRequest.Builder(logoCtx)
+                                .data(channel.logoUrl)
+                                .size(96, 96)
+                                .precision(coil.size.Precision.INEXACT)
+                                .build()
+                        }
                         AsyncImage(
-                            model = channel.logoUrl,
+                            model = topLogoReq,
                             contentDescription = channel.name,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
@@ -534,9 +545,9 @@ internal fun PlayerControlsOverlay(
                                     modifier = Modifier
                                         .width(92.dp)
                                         .height(52.dp)
-                                        .clip(RectangleShape)
+                                        .clip(RoundedCornerShape(6.dp))
                                         .background(Color(0xFF0F131A))
-                                        .border(0.7.dp, Color.White.copy(alpha = 0.25f), RectangleShape),
+                                        .border(0.7.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(6.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     AsyncImage(
@@ -646,12 +657,33 @@ internal fun PlayerControlsOverlay(
                                     playerState.seekTo((dragFrac * dur).toLong())
                                     isDragging = false
                                 },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = AccentCyan,
-                                    activeTrackColor = AccentCyan,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.25f)
-                                ),
-                                modifier = Modifier.weight(1f).height(28.dp)
+                                thumb = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(AccentCyan)
+                                            .border(1.5.dp, Color.White.copy(alpha = 0.9f), CircleShape)
+                                    )
+                                },
+                                track = {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(Color.White.copy(alpha = 0.28f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(shownFrac.coerceIn(0f, 1f))
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(AccentCyan)
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).height(24.dp)
                             )
                             Text(formatPlaybackMs(playerState.durationMs), color = Color.White.copy(alpha = 0.8f), fontSize = 10.5.sp)
                             IconButton(
@@ -943,9 +975,9 @@ internal fun BoxScope.ChannelInfoBanner(
                     modifier = Modifier
                         .width(88.dp)
                         .height(50.dp)
-                        .clip(RectangleShape)
+                        .clip(RoundedCornerShape(6.dp))
                         .background(Color(0xFF0F131A))
-                        .border(0.7.dp, Color.White.copy(alpha = 0.2f), RectangleShape),
+                        .border(0.7.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(6.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     AsyncImage(

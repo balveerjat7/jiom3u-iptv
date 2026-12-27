@@ -141,6 +141,7 @@ data class AppSettings(
     val jioDefaultQuality: JioTvQuality = JioTvQuality.AUTO,
     val jioHideSubscriptionChannels: Boolean = false,
     val defaultAspectRatio: AspectRatioMode = AspectRatioMode.FIT,
+    val defaultAudioLanguage: String = "auto",
     val autoReconnect: Boolean = true,
     val autoResumeLastChannel: Boolean = false,
     val mobileDataMaxHeight: Int = 0, // 0 = no limit, or 360 / 480 / 720
@@ -261,5 +262,59 @@ object StreamFormatResolver {
             }
         }
         return rawMessage ?: "Playback error ($errorCodeName)"
+    }
+}
+
+data class AudioLanguageOption(
+    val code: String,
+    val label: String,
+    val aliases: List<String> = emptyList()
+)
+
+object AudioLanguageOptions {
+    val ALL: List<AudioLanguageOption> = listOf(
+        AudioLanguageOption("auto", "Auto"),
+        AudioLanguageOption("hi", "Hindi", listOf("hi", "hin", "hindi")),
+        AudioLanguageOption("en", "English", listOf("en", "eng", "english")),
+        AudioLanguageOption("ta", "Tamil", listOf("ta", "tam", "tamil")),
+        AudioLanguageOption("te", "Telugu", listOf("te", "tel", "telugu")),
+        AudioLanguageOption("bn", "Bengali", listOf("bn", "ben", "bengali", "bangla")),
+        AudioLanguageOption("mr", "Marathi", listOf("mr", "mar", "marathi")),
+        AudioLanguageOption("kn", "Kannada", listOf("kn", "kan", "kannada")),
+        AudioLanguageOption("ml", "Malayalam", listOf("ml", "mal", "malayalam")),
+        AudioLanguageOption("gu", "Gujarati", listOf("gu", "guj", "gujarati")),
+        AudioLanguageOption("pa", "Punjabi", listOf("pa", "pan", "punjabi")),
+        AudioLanguageOption("or", "Odia", listOf("or", "ori", "odia", "oriya")),
+        AudioLanguageOption("ur", "Urdu", listOf("ur", "urd", "urdu"))
+    )
+
+    fun optionFor(code: String): AudioLanguageOption =
+        ALL.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: ALL.first()
+
+    /**
+     * Returns ISO-639-1 and ISO-639-2 codes for ExoPlayer's setPreferredAudioLanguages.
+     */
+    fun preferredExoCodes(code: String): List<String> {
+        if (code.isBlank() || code.equals("auto", ignoreCase = true)) return emptyList()
+        val opt = optionFor(code)
+        if (opt.code == "auto") return emptyList()
+        return opt.aliases.take(2).ifEmpty { listOf(opt.code) }
+    }
+
+    /**
+     * Fallback matcher for IPTV tracks whose language tag is missing/und or encoded in the label.
+     */
+    fun matchesTrack(targetCode: String, trackLanguage: String?, trackLabel: String?): Boolean {
+        if (targetCode.isBlank() || targetCode.equals("auto", ignoreCase = true)) return false
+        val opt = optionFor(targetCode)
+        if (opt.code == "auto") return false
+        val langNorm = trackLanguage.orEmpty().trim().lowercase()
+        val labelNorm = trackLabel.orEmpty().trim().lowercase()
+        return opt.aliases.any { alias ->
+            langNorm == alias ||
+                langNorm.startsWith("$alias-") ||
+                langNorm.startsWith("${alias}_") ||
+                (alias.length >= 4 && labelNorm.contains(alias))
+        }
     }
 }

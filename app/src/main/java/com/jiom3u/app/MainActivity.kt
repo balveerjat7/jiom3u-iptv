@@ -262,6 +262,7 @@ class MainActivity : ComponentActivity() {
                         audioOnly = audioOnlyMode,
                         maxVideoHeight = effectiveMaxHeight,
                         dataLimitLabel = dataLimitLabel,
+                        defaultAudioLanguage = settings.defaultAudioLanguage,
                         onAudioOnlyChange = { enabled -> viewModel.setAudioOnlyMode(enabled) },
                         onSwitchChannel = { delta -> viewModel.playAdjacentChannel(delta) }
                     )

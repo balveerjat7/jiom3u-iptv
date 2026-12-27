@@ -468,6 +468,22 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Spacer(Modifier.height(4.dp))
+                Text("Default Audio Language", color = TextSecondary, fontSize = 12.sp)
+                Text(
+                    "Auto-selects this track on multi-audio channels when available",
+                    color = TextMuted,
+                    fontSize = 11.sp
+                )
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(com.jiom3u.app.model.AudioLanguageOptions.ALL) { opt ->
+                        FilterChip(
+                            selected = settings.defaultAudioLanguage.equals(opt.code, ignoreCase = true),
+                            onClick = { onUpdateSettings { it.copy(defaultAudioLanguage = opt.code) } },
+                            label = { Text(opt.label, fontSize = 12.sp) }
+                        )
+                    }
+                }
                 SwitchRow(
                     title = "Auto-reconnect on error",
                     subtitle = "Automatically retries dropped live streams",

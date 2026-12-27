@@ -100,10 +100,10 @@ private const val LOOKBACK_HOURS = EpgCatchupPolicy.DEFAULT_LOOKBACK_HOURS
 private const val HORIZON_HOURS = 36
 private const val TOTAL_HOURS = LOOKBACK_HOURS + HORIZON_HOURS
 private const val DP_PER_MINUTE = 4.0f // 240.dp per hour (120.dp per 30m slot)
-private val LOGO_COL_WIDTH = 56.dp
+private val LOGO_COL_WIDTH = 62.dp
 private val POSTER_COL_WIDTH = 86.dp
 private val POSTER_IMG_WIDTH = 80.dp
-private val POSTER_IMG_HEIGHT = 45.dp // exact 16:9 sharp rectangular poster
+private val POSTER_IMG_HEIGHT = 45.dp // exact 16:9 slightly rounded poster
 private val CHANNEL_COL_WIDTH = LOGO_COL_WIDTH + POSTER_COL_WIDTH
 private val ROW_HEIGHT = 76.dp
 private val HEADER_HEIGHT = 38.dp
@@ -120,6 +120,8 @@ private fun formatCompactTime(
 ): String {
     val fmt = if (includePeriod) fmtWithPeriod else fmtNoPeriod
     return fmt.format(Date(ms)).lowercase(Locale.getDefault())
+        .replace(" am", "a")
+        .replace(" pm", "p")
 }
 
 private fun formatCompactRange(
@@ -192,12 +194,14 @@ fun EpgScreen(
     val pxPerMinute = with(density) { DP_PER_MINUTE.dp.toPx() }
     val pxPerHour = pxPerMinute * 60f
     val nowOffsetPx = with(density) { nowOffsetDp.toPx() }
+    val leadOffsetPx = with(density) { 48.dp.toPx() }
+    val initialLiveScrollPx = (nowOffsetPx - leadOffsetPx).coerceAtLeast(0f).toInt()
 
-    // Scroll timeline strictly to LIVE NOW on first open
+    // Scroll timeline slightly left of LIVE NOW so the red LIVE pill & live show stay fully visible
     var didInitialScroll by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!didInitialScroll) {
-            timelineScroll.scrollTo(nowOffsetPx.toInt())
+            timelineScroll.scrollTo(initialLiveScrollPx)
             didInitialScroll = true
         }
     }
@@ -275,8 +279,8 @@ fun EpgScreen(
             if (pxPerHour > 0f) ((timelineScroll.value - nowOffsetPx) / pxPerHour).toInt() else 0
         }
     }
-    val isAwayFromLive by remember(nowOffsetPx) {
-        derivedStateOf { abs(timelineScroll.value - nowOffsetPx) > 120f }
+    val isAwayFromLive by remember(nowOffsetPx, leadOffsetPx) {
+        derivedStateOf { abs(timelineScroll.value - (nowOffsetPx - leadOffsetPx)) > 110f }
     }
     val hasActiveFilter = selectedCategory != "All" || selectedLanguage != "All"
 
@@ -307,7 +311,7 @@ fun EpgScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
                         .background(AccentLive)
-                        .clickable { scope.launch { timelineScroll.animateScrollTo(nowOffsetPx.toInt().coerceIn(0, timelineScroll.maxValue)) } }
+                        .clickable { scope.launch { timelineScroll.animateScrollTo(initialLiveScrollPx.coerceIn(0, timelineScroll.maxValue)) } }
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
@@ -495,6 +499,7 @@ fun EpgScreen(
                             scope.launch {
                                 val targetPx = when (hr) {
                                     -LOOKBACK_HOURS -> 0
+                                    0 -> initialLiveScrollPx.coerceIn(0, timelineScroll.maxValue)
                                     HORIZON_HOURS -> timelineScroll.maxValue
                                     else -> (nowOffsetPx + hr * pxPerHour).toInt().coerceIn(0, timelineScroll.maxValue)
                                 }
@@ -706,9 +711,11 @@ fun EpgScreen(
                                                 ch.name,
                                                 color = if (isChannelPlaying) AccentCyan else TextPrimary,
                                                 fontSize = 8.5.sp,
+                                                lineHeight = 9.5.sp,
                                                 fontWeight = if (isChannelPlaying) FontWeight.Bold else FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                             )
                                             if (isChannelPlaying) {
                                                 Text("PLAYING", color = AccentCyan, fontSize = 6.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
@@ -716,7 +723,7 @@ fun EpgScreen(
                                         }
                                     }
 
-                                    // Dynamic sharp rectangular 16:9 program poster (no rounding, zero clipping!)
+                                    // Dynamic slightly rounded 16:9 program poster (zero clipping, fallback to logo on error)
                                     Box(
                                         modifier = Modifier
                                             .width(POSTER_COL_WIDTH)
@@ -728,13 +735,14 @@ fun EpgScreen(
                                             modifier = Modifier
                                                 .width(POSTER_IMG_WIDTH)
                                                 .height(POSTER_IMG_HEIGHT)
-                                                .clip(RectangleShape)
+                                                .clip(RoundedCornerShape(6.dp))
                                                 .background(POSTER_BG)
-                                                .border(0.5.dp, BorderSubtle.copy(alpha = 0.7f), RectangleShape),
+                                                .border(0.5.dp, BorderSubtle.copy(alpha = 0.7f), RoundedCornerShape(6.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             val posterUrl = focusedProgram?.posterUrl.orEmpty()
-                                            if (posterUrl.isNotBlank()) {
+                                            var posterFailed by remember(posterUrl) { mutableStateOf(false) }
+                                            if (posterUrl.isNotBlank() && !posterFailed) {
                                                 val posterReq = remember(posterUrl, posterPxW, posterPxH) {
                                                     coil.request.ImageRequest.Builder(appCtx)
                                                         .data(posterUrl)
@@ -746,6 +754,7 @@ fun EpgScreen(
                                                     model = posterReq,
                                                     contentDescription = focusedProgram?.title,
                                                     contentScale = ContentScale.Fit,
+                                                    onError = { posterFailed = true },
                                                     modifier = Modifier.fillMaxSize()
                                                 )
                                             } else if (ch.logoUrl.isNotBlank()) {
@@ -893,10 +902,10 @@ fun EpgScreen(
                                                         Text(
                                                             prog.title,
                                                             color = if (isPastDisabled) TextMuted else TextPrimary,
-                                                            fontSize = 11.sp,
-                                                            lineHeight = 13.sp,
+                                                            fontSize = 10.5.sp,
+                                                            lineHeight = 12.5.sp,
                                                             fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Medium,
-                                                            maxLines = 3,
+                                                            maxLines = 2,
                                                             overflow = TextOverflow.Ellipsis,
                                                             modifier = Modifier.fillMaxWidth()
                                                         )
@@ -1048,9 +1057,9 @@ fun EpgScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(16f / 9f)
-                                .clip(RectangleShape)
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(POSTER_BG)
-                                .border(0.7.dp, BorderSubtle, RectangleShape),
+                                .border(0.7.dp, BorderSubtle, RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             AsyncImage(

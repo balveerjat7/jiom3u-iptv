@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -194,11 +195,13 @@ internal fun CategoryChannelSwitcherDrawer(
     val posterPxW = with(density) { DRAWER_POSTER_IMG_W.roundToPx().coerceAtLeast(64) }
     val posterPxH = with(density) { DRAWER_POSTER_IMG_H.roundToPx().coerceAtLeast(36) }
     val logoPx = with(density) { 32.dp.roundToPx().coerceAtLeast(32) }
+    val leadOffsetPx = with(density) { 48.dp.toPx() }
+    val initialLiveScrollPx = (nowOffsetPx - leadOffsetPx).coerceAtLeast(0f).toInt()
     val scope = rememberCoroutineScope()
     val shortTimeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
 
     LaunchedEffect(Unit) {
-        timelineScroll.scrollTo(nowOffsetPx.toInt())
+        timelineScroll.scrollTo(initialLiveScrollPx)
     }
 
     val focusedTimeMs by remember(timelineStartMs, pxPerMinute) {
@@ -239,8 +242,8 @@ internal fun CategoryChannelSwitcherDrawer(
         }
         list
     }
-    val isAwayFromLive by remember(nowOffsetPx) {
-        derivedStateOf { abs(timelineScroll.value - nowOffsetPx) > 90f }
+    val isAwayFromLive by remember(nowOffsetPx, leadOffsetPx) {
+        derivedStateOf { abs(timelineScroll.value - (nowOffsetPx - leadOffsetPx)) > 110f }
     }
 
     Box(
@@ -256,9 +259,10 @@ internal fun CategoryChannelSwitcherDrawer(
                 .fillMaxWidth(0.74f)
                 .background(BgCard.copy(alpha = 0.97f))
                 .border(1.dp, BorderSubtle)
-                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
+                .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.End))
                 .clickable(enabled = false) {}
-                .padding(top = 6.dp, bottom = 4.dp)
+                .padding(top = 16.dp, bottom = 6.dp)
         ) {
             // Compact single-row header: Title + Category dropdown + Language dropdown + LIVE + Close
             Row(
@@ -385,7 +389,7 @@ internal fun CategoryChannelSwitcherDrawer(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(AccentLive)
-                            .clickable { scope.launch { timelineScroll.animateScrollTo(nowOffsetPx.toInt().coerceIn(0, timelineScroll.maxValue)) } }
+                            .clickable { scope.launch { timelineScroll.animateScrollTo(initialLiveScrollPx.coerceIn(0, timelineScroll.maxValue)) } }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
@@ -629,13 +633,14 @@ internal fun CategoryChannelSwitcherDrawer(
                                                 modifier = Modifier
                                                     .width(DRAWER_POSTER_IMG_W)
                                                     .height(DRAWER_POSTER_IMG_H)
-                                                    .clip(RectangleShape)
+                                                    .clip(RoundedCornerShape(6.dp))
                                                     .background(DRAWER_POSTER_BG)
-                                                    .border(0.5.dp, BorderSubtle.copy(alpha = 0.65f), RectangleShape),
+                                                    .border(0.5.dp, BorderSubtle.copy(alpha = 0.65f), RoundedCornerShape(6.dp)),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 val posterUrl = focusedProgram?.posterUrl.orEmpty()
-                                                if (posterUrl.isNotBlank()) {
+                                                var posterFailed by remember(posterUrl) { mutableStateOf(false) }
+                                                if (posterUrl.isNotBlank() && !posterFailed) {
                                                     val posterReq = remember(posterUrl, posterPxW, posterPxH) {
                                                         ImageRequest.Builder(appCtx)
                                                             .data(posterUrl)
@@ -647,6 +652,7 @@ internal fun CategoryChannelSwitcherDrawer(
                                                         model = posterReq,
                                                         contentDescription = focusedProgram?.title,
                                                         contentScale = ContentScale.Fit,
+                                                        onError = { posterFailed = true },
                                                         modifier = Modifier.fillMaxSize()
                                                     )
                                                 } else if (ch.logoUrl.isNotBlank()) {
