@@ -522,18 +522,27 @@ internal fun PlayerControlsOverlay(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             if (activePosterUrl != null) {
+                                val ctx = androidx.compose.ui.platform.LocalContext.current
+                                val posterReq = remember(activePosterUrl) {
+                                    coil.request.ImageRequest.Builder(ctx)
+                                        .data(activePosterUrl)
+                                        .size(280, 158)
+                                        .precision(coil.size.Precision.INEXACT)
+                                        .build()
+                                }
                                 Box(
                                     modifier = Modifier
                                         .width(92.dp)
                                         .height(52.dp)
                                         .clip(RectangleShape)
-                                        .background(Color.Black.copy(alpha = 0.6f))
-                                        .border(0.7.dp, Color.White.copy(alpha = 0.25f), RectangleShape)
+                                        .background(Color(0xFF0F131A))
+                                        .border(0.7.dp, Color.White.copy(alpha = 0.25f), RectangleShape),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     AsyncImage(
-                                        model = activePosterUrl,
+                                        model = posterReq,
                                         contentDescription = activeTitle,
-                                        contentScale = ContentScale.Crop,
+                                        contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -560,7 +569,20 @@ internal fun PlayerControlsOverlay(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    if (currentProgram != null && playback.catchupTitle == null) {
+                                    if (playback.catchupTitle != null && channel.isJioChannel) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            "LIVE",
+                                            color = Color.White,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(AccentLive)
+                                                .clickable { onSwitchQuality(playback.quality) }
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    } else if (currentProgram != null && playback.catchupTitle == null) {
                                         Spacer(Modifier.width(8.dp))
                                         Text(
                                             "${timeFmt.format(Date(currentProgram.startMs))}–${timeFmt.format(Date(currentProgram.endMs))}",
@@ -637,6 +659,19 @@ internal fun PlayerControlsOverlay(
                                 modifier = Modifier.size(30.dp)
                             ) {
                                 Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(19.dp))
+                            }
+                            if (playerState.isLiveWindow && playback.catchupTitle == null) {
+                                Text(
+                                    if (playerState.isBehindLiveEdge) "GO LIVE" else "LIVE",
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (playerState.isBehindLiveEdge) AccentLive else Color.White.copy(alpha = 0.18f))
+                                        .clickable(enabled = playerState.isBehindLiveEdge) { playerState.jumpToLiveEdge() }
+                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
                             }
                         }
                         Spacer(Modifier.height(2.dp))
@@ -896,18 +931,27 @@ internal fun BoxScope.ChannelInfoBanner(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (posterUrl != null) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val bannerReq = remember(posterUrl) {
+                    coil.request.ImageRequest.Builder(ctx)
+                        .data(posterUrl)
+                        .size(264, 150)
+                        .precision(coil.size.Precision.INEXACT)
+                        .build()
+                }
                 Box(
                     modifier = Modifier
                         .width(88.dp)
                         .height(50.dp)
                         .clip(RectangleShape)
-                        .background(Color(0xFF14181F))
-                        .border(0.7.dp, Color.White.copy(alpha = 0.2f), RectangleShape)
+                        .background(Color(0xFF0F131A))
+                        .border(0.7.dp, Color.White.copy(alpha = 0.2f), RectangleShape),
+                    contentAlignment = Alignment.Center
                 ) {
                     AsyncImage(
-                        model = posterUrl,
+                        model = bannerReq,
                         contentDescription = playback.catchupTitle ?: currentProgram?.title,
-                        contentScale = ContentScale.Crop,
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

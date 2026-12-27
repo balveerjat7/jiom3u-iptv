@@ -1,6 +1,10 @@
 package com.jiom3u.app
 
 import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.jiom3u.app.data.AppLogger
 import com.jiom3u.app.data.AppUpdateManager
 import com.jiom3u.app.data.ChannelDatabase
@@ -13,7 +17,7 @@ import com.jiom3u.app.server.JioTvServerManager
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
-class JioM3UApp : Application() {
+class JioM3UApp : Application(), ImageLoaderFactory {
     lateinit var settingsStore: SettingsStore
         private set
     lateinit var httpClient: OkHttpClient
@@ -58,5 +62,25 @@ class JioM3UApp : Application() {
         )
         updateManager = AppUpdateManager(this, httpClient)
         programReminderManager = ProgramReminderManager(this)
+    }
+
+    override fun newImageLoader(): ImageLoader {
+        return ImageLoader.Builder(this)
+            .okHttpClient(httpClient)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.12)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("image_cache"))
+                    .maxSizeBytes(32L * 1024L * 1024L)
+                    .build()
+            }
+            .allowRgb565(true)
+            .crossfade(false)
+            .respectCacheHeaders(false)
+            .build()
     }
 }

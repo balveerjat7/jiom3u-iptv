@@ -47,6 +47,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,16 +59,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.jiom3u.app.model.Channel
 import com.jiom3u.app.model.EpgCatchupPolicy
 import com.jiom3u.app.model.EpgProgram
@@ -95,9 +101,16 @@ private const val DRAWER_LOOKBACK_HOURS = EpgCatchupPolicy.DEFAULT_LOOKBACK_HOUR
 private const val DRAWER_HORIZON_HOURS = 36
 private const val DRAWER_TOTAL_HOURS = DRAWER_LOOKBACK_HOURS + DRAWER_HORIZON_HOURS
 private const val DRAWER_DP_PER_MINUTE = 3.2f // Compact 192dp/hour for landscape drawer
-private val DRAWER_CHANNEL_WIDTH = 132.dp
-private val DRAWER_ROW_HEIGHT = 56.dp
+private const val DRAWER_CULL_BUFFER_MS = 3L * 3600_000L
+private const val DRAWER_CULL_BUCKET_MS = 30L * 60_000L
+private val DRAWER_LOGO_WIDTH = 108.dp
+private val DRAWER_POSTER_WIDTH = 74.dp
+private val DRAWER_POSTER_IMG_W = 68.dp
+private val DRAWER_POSTER_IMG_H = 38.dp // exact 16:9 sharp rectangular poster
+private val DRAWER_CHANNEL_WIDTH = DRAWER_LOGO_WIDTH + DRAWER_POSTER_WIDTH
+private val DRAWER_ROW_HEIGHT = 58.dp
 private val DRAWER_RULER_HEIGHT = 26.dp
+private val DRAWER_POSTER_BG = Color(0xFF0F131A)
 
 /**
  * Player channel switcher drawer with Category + Language dropdowns
@@ -175,12 +188,39 @@ internal fun CategoryChannelSwitcherDrawer(
 
     val timelineScroll = rememberScrollState()
     val density = LocalDensity.current
+    val appCtx = LocalContext.current
+    val pxPerMinute = with(density) { DRAWER_DP_PER_MINUTE.dp.toPx() }
     val nowOffsetPx = with(density) { nowOffsetDp.toPx() }
+    val posterPxW = with(density) { DRAWER_POSTER_IMG_W.roundToPx().coerceAtLeast(64) }
+    val posterPxH = with(density) { DRAWER_POSTER_IMG_H.roundToPx().coerceAtLeast(36) }
+    val logoPx = with(density) { 32.dp.roundToPx().coerceAtLeast(32) }
     val scope = rememberCoroutineScope()
     val shortTimeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
 
     LaunchedEffect(Unit) {
         timelineScroll.scrollTo(nowOffsetPx.toInt())
+    }
+
+    val focusedTimeMs by remember(timelineStartMs, pxPerMinute) {
+        derivedStateOf {
+            val mins = if (pxPerMinute > 0f) timelineScroll.value / pxPerMinute else DRAWER_LOOKBACK_HOURS * 60f
+            val rawMs = timelineStartMs + (mins * 60_000f).toLong()
+            (rawMs / 300_000L) * 300_000L
+        }
+    }
+    val renderWindowStartMs by remember(timelineStartMs, pxPerMinute) {
+        derivedStateOf {
+            val mins = if (pxPerMinute > 0f) timelineScroll.value / pxPerMinute else DRAWER_LOOKBACK_HOURS * 60f
+            val rawMs = timelineStartMs + (mins * 60_000f).toLong() - DRAWER_CULL_BUFFER_MS
+            (rawMs / DRAWER_CULL_BUCKET_MS) * DRAWER_CULL_BUCKET_MS
+        }
+    }
+    val renderWindowEndMs by remember(timelineStartMs, pxPerMinute) {
+        derivedStateOf {
+            val mins = if (pxPerMinute > 0f) timelineScroll.value / pxPerMinute else DRAWER_LOOKBACK_HOURS * 60f
+            val rawMs = timelineStartMs + (mins * 60_000f).toLong() + DRAWER_CULL_BUFFER_MS + 5L * 3600_000L
+            (rawMs / DRAWER_CULL_BUCKET_MS) * DRAWER_CULL_BUCKET_MS
+        }
     }
 
     val ticks = remember(nowMs) {
@@ -199,7 +239,9 @@ internal fun CategoryChannelSwitcherDrawer(
         }
         list
     }
-    val isAwayFromLive = abs(timelineScroll.value - nowOffsetPx) > 90f
+    val isAwayFromLive by remember(nowOffsetPx) {
+        derivedStateOf { abs(timelineScroll.value - nowOffsetPx) > 90f }
+    }
 
     Box(
         modifier = Modifier
@@ -211,7 +253,7 @@ internal fun CategoryChannelSwitcherDrawer(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .fillMaxWidth(0.68f)
+                .fillMaxWidth(0.74f)
                 .background(BgCard.copy(alpha = 0.97f))
                 .border(1.dp, BorderSubtle)
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
@@ -395,10 +437,10 @@ internal fun CategoryChannelSwitcherDrawer(
             Spacer(Modifier.height(5.dp))
             HorizontalDivider(color = BorderSubtle)
 
-            // Synced Ruler + Channel/EPG rows + single unbroken vertical red LIVE line
+            // Synced Ruler + Channel/Poster/EPG rows + single unbroken vertical red LIVE line
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                val viewportTimelineWidth = maxWidth - DRAWER_CHANNEL_WIDTH
-                val liveLineOffsetDp = with(density) { (nowOffsetPx - timelineScroll.value).toDp() }
+                val drawerChannelColPx = with(density) { DRAWER_CHANNEL_WIDTH.toPx() }
+                val viewportTimelinePx = with(density) { (maxWidth - DRAWER_CHANNEL_WIDTH).toPx() }
 
                 Column(modifier = Modifier.fillMaxSize()) {
                     // Time Ruler
@@ -408,14 +450,19 @@ internal fun CategoryChannelSwitcherDrawer(
                             .height(DRAWER_RULER_HEIGHT)
                             .background(BgSurface)
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
                                 .width(DRAWER_CHANNEL_WIDTH)
                                 .fillMaxHeight()
                                 .border(0.5.dp, BorderSubtle),
-                            contentAlignment = Alignment.Center
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("CHANNEL", color = TextMuted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                            Box(modifier = Modifier.width(DRAWER_LOGO_WIDTH), contentAlignment = Alignment.Center) {
+                                Text("CHANNEL", color = TextMuted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                            }
+                            Box(modifier = Modifier.width(DRAWER_POSTER_WIDTH), contentAlignment = Alignment.Center) {
+                                Text("POSTER", color = TextMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
+                            }
                         }
                         Box(
                             modifier = Modifier
@@ -476,7 +523,13 @@ internal fun CategoryChannelSwitcherDrawer(
                                 val programs = remember(ch.id, upcomingEpg, nowMs) {
                                     upcomingLookup(ch, upcomingEpg, nowMs)
                                 }
-                                val nowProg = remember(ch.id, nowPlayingLookup(ch)) { nowPlayingLookup(ch) }
+                                val nowProg = remember(ch.id, nowMs) { nowPlayingLookup(ch) }
+                                val focusedProgram = remember(programs, focusedTimeMs, nowProg) {
+                                    programs.firstOrNull { focusedTimeMs in it.startMs until it.endMs }
+                                        ?: programs.firstOrNull { it.endMs > focusedTimeMs }
+                                        ?: nowProg
+                                        ?: programs.lastOrNull()
+                                }
                                 LaunchedEffect(ch.id, programs.isEmpty()) {
                                     if (ch.isJioChannel && programs.isEmpty()) {
                                         onPrefetchExtendedEpg(ch)
@@ -491,67 +544,131 @@ internal fun CategoryChannelSwitcherDrawer(
                                         .height(DRAWER_ROW_HEIGHT)
                                         .background(if (isCurrent) AccentCyan.copy(alpha = 0.12f) else BgDeep)
                                 ) {
-                                    // Sticky Channel Cell
+                                    // Sticky Channel Cell + Dynamic SHARP 16:9 Program Poster
                                     Row(
                                         modifier = Modifier
                                             .width(DRAWER_CHANNEL_WIDTH)
                                             .fillMaxHeight()
                                             .background(if (isCurrent) AccentCyan.copy(alpha = 0.18f) else BgCard)
                                             .border(0.5.dp, if (isCurrent) AccentCyan else BorderSubtle)
-                                            .clickable { onSelectChannel(ch) }
-                                            .padding(horizontal = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            .clickable { onSelectChannel(ch) },
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Box(
+                                        Row(
                                             modifier = Modifier
-                                                .size(32.dp)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(BgElevated)
-                                                .border(0.6.dp, if (isCurrent) AccentCyan else BorderSubtle, RoundedCornerShape(6.dp)),
-                                            contentAlignment = Alignment.Center
+                                                .width(DRAWER_LOGO_WIDTH)
+                                                .fillMaxHeight()
+                                                .padding(horizontal = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
-                                            if (ch.logoUrl.isNotBlank()) {
-                                                AsyncImage(
-                                                    model = ch.logoUrl,
-                                                    contentDescription = ch.name,
-                                                    contentScale = ContentScale.Fit,
-                                                    modifier = Modifier.fillMaxSize().padding(1.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(BgElevated)
+                                                    .border(0.6.dp, if (isCurrent) AccentCyan else BorderSubtle, RoundedCornerShape(6.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (ch.logoUrl.isNotBlank()) {
+                                                    val logoReq = remember(ch.logoUrl, logoPx) {
+                                                        ImageRequest.Builder(appCtx)
+                                                            .data(ch.logoUrl)
+                                                            .size(logoPx, logoPx)
+                                                            .precision(Precision.INEXACT)
+                                                            .build()
+                                                    }
+                                                    AsyncImage(
+                                                        model = logoReq,
+                                                        contentDescription = ch.name,
+                                                        contentScale = ContentScale.Fit,
+                                                        modifier = Modifier.fillMaxSize().padding(1.dp)
+                                                    )
+                                                } else {
+                                                    Icon(Icons.Default.LiveTv, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(15.dp))
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(
+                                                        ch.name,
+                                                        color = if (isCurrent) AccentCyan else TextPrimary,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    if (ch.isFavorite) {
+                                                        Icon(Icons.Default.Favorite, contentDescription = null, tint = AccentLive, modifier = Modifier.size(8.5.dp))
+                                                    }
+                                                    if (ch.isProtected) {
+                                                        Icon(Icons.Default.Lock, contentDescription = null, tint = AccentIndigo, modifier = Modifier.size(8.5.dp))
+                                                    }
+                                                }
+                                                Text(
+                                                    if (isCurrent) "PLAYING" else ch.group,
+                                                    color = if (isCurrent) AccentGreen else TextMuted,
+                                                    fontSize = 8.sp,
+                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
-                                            } else {
-                                                Icon(Icons.Default.LiveTv, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
                                             }
                                         }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    ch.name,
-                                                    color = if (isCurrent) AccentCyan else TextPrimary,
-                                                    fontSize = 10.5.sp,
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false)
-                                                )
-                                                if (ch.isFavorite) {
-                                                    Icon(Icons.Default.Favorite, contentDescription = null, tint = AccentLive, modifier = Modifier.size(9.dp))
-                                                }
-                                                if (ch.isProtected) {
-                                                    Icon(Icons.Default.Lock, contentDescription = null, tint = AccentIndigo, modifier = Modifier.size(9.dp))
+
+                                        // Dynamic sharp rectangular 16:9 poster (zero rounding, zero clipping!)
+                                        Box(
+                                            modifier = Modifier
+                                                .width(DRAWER_POSTER_WIDTH)
+                                                .fillMaxHeight()
+                                                .padding(horizontal = 3.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(DRAWER_POSTER_IMG_W)
+                                                    .height(DRAWER_POSTER_IMG_H)
+                                                    .clip(RectangleShape)
+                                                    .background(DRAWER_POSTER_BG)
+                                                    .border(0.5.dp, BorderSubtle.copy(alpha = 0.65f), RectangleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                val posterUrl = focusedProgram?.posterUrl.orEmpty()
+                                                if (posterUrl.isNotBlank()) {
+                                                    val posterReq = remember(posterUrl, posterPxW, posterPxH) {
+                                                        ImageRequest.Builder(appCtx)
+                                                            .data(posterUrl)
+                                                            .size(posterPxW, posterPxH)
+                                                            .precision(Precision.INEXACT)
+                                                            .build()
+                                                    }
+                                                    AsyncImage(
+                                                        model = posterReq,
+                                                        contentDescription = focusedProgram?.title,
+                                                        contentScale = ContentScale.Fit,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                } else if (ch.logoUrl.isNotBlank()) {
+                                                    val fallbackReq = remember(ch.logoUrl, posterPxH) {
+                                                        ImageRequest.Builder(appCtx)
+                                                            .data(ch.logoUrl)
+                                                            .size(posterPxH, posterPxH)
+                                                            .precision(Precision.INEXACT)
+                                                            .build()
+                                                    }
+                                                    AsyncImage(
+                                                        model = fallbackReq,
+                                                        contentDescription = ch.name,
+                                                        contentScale = ContentScale.Fit,
+                                                        modifier = Modifier.fillMaxSize().padding(3.dp).alpha(0.45f)
+                                                    )
                                                 }
                                             }
-                                            Text(
-                                                if (isCurrent) "PLAYING" else ch.group,
-                                                color = if (isCurrent) AccentGreen else TextMuted,
-                                                fontSize = 8.5.sp,
-                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
                                         }
                                     }
 
-                                    // Swipeable EPG timeline row
+                                    // Swipeable EPG timeline row (viewport-culled to prevent OOM!)
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
@@ -574,8 +691,10 @@ internal fun CategoryChannelSwitcherDrawer(
                                                     )
                                                 }
                                             } else {
+                                                val cullStart = maxOf(timelineStartMs, renderWindowStartMs)
+                                                val cullEnd = minOf(timelineEndMs, renderWindowEndMs)
                                                 programs.forEachIndexed { idx, prog ->
-                                                    if (prog.endMs <= timelineStartMs || prog.startMs >= timelineEndMs) return@forEachIndexed
+                                                    if (prog.endMs <= cullStart || prog.startMs >= cullEnd) return@forEachIndexed
                                                     val visStart = maxOf(prog.startMs, timelineStartMs)
                                                     val nextStart = programs.getOrNull(idx + 1)?.startMs ?: timelineEndMs
                                                     val visEnd = minOf(prog.endMs, nextStart, timelineEndMs)
@@ -673,16 +792,21 @@ internal fun CategoryChannelSwitcherDrawer(
                     }
                 }
 
-                // Unbroken vertical red LIVE line inside Player Drawer
-                if (liveLineOffsetDp >= 0.dp && liveLineOffsetDp <= viewportTimelineWidth) {
-                    Box(
-                        modifier = Modifier
-                            .offset(x = DRAWER_CHANNEL_WIDTH + liveLineOffsetDp)
-                            .width(2.dp)
-                            .fillMaxHeight()
-                            .background(AccentLive)
-                    )
-                }
+                // Unbroken vertical red LIVE line inside Player Drawer (layout-phase offset!)
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            val relPx = nowOffsetPx - timelineScroll.value
+                            val visible = relPx >= 0f && relPx <= viewportTimelinePx
+                            IntOffset(
+                                x = if (visible) (drawerChannelColPx + relPx).toInt() else -100,
+                                y = 0
+                            )
+                        }
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(AccentLive)
+                )
             }
         }
     }

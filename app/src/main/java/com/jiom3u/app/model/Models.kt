@@ -198,3 +198,68 @@ object EpgCatchupPolicy {
             channel.catchupSource.isNotBlank()
     }
 }
+
+object StreamFormatResolver {
+    const val MIME_KEY_HLS = "m3u8"
+    const val MIME_KEY_DASH = "mpd"
+    const val MIME_KEY_SS = "ss"
+
+    fun isCatchupStream(streamUrl: String, hasCatchupTitle: Boolean): Boolean {
+        if (hasCatchupTitle) return true
+        val lower = streamUrl.lowercase()
+        return lower.contains("/catchup/")
+    }
+
+    /**
+     * URL-driven MIME resolution ensures HLS catch-up URLs (.m3u8 / /catchup/stream/)
+     * are never forced through DASH (.mpd) parsing even when the live channel uses MPD/DRM.
+     */
+    fun resolveMimeTypeKey(
+        streamUrl: String,
+        channelManifestType: String,
+        isCatchup: Boolean
+    ): String? {
+        val lower = streamUrl.lowercase()
+        return when {
+            lower.contains(".m3u8") || lower.contains("/catchup/stream/") -> MIME_KEY_HLS
+            lower.contains(".mpd") || lower.contains("/live/mpd/") -> MIME_KEY_DASH
+            lower.contains(".ism") -> MIME_KEY_SS
+            !isCatchup && channelManifestType.equals("mpd", ignoreCase = true) -> MIME_KEY_DASH
+            lower.contains("/live/") -> MIME_KEY_HLS
+            else -> null
+        }
+    }
+
+    fun shouldAttachChannelDrm(
+        streamUrl: String,
+        channelDrmLicenseKey: String,
+        isCatchup: Boolean
+    ): Boolean {
+        if (channelDrmLicenseKey.isBlank() || isCatchup) return false
+        val lower = streamUrl.lowercase()
+        return !lower.contains(".m3u8") && !lower.contains("/catchup/")
+    }
+
+    fun shouldAutoReconnect(errorCodeName: String, isCatchup: Boolean): Boolean {
+        if (errorCodeName == "ERROR_CODE_PARSING_MANIFEST_MALFORMED") return false
+        if (isCatchup && errorCodeName == "ERROR_CODE_IO_BAD_HTTP_STATUS") return false
+        return true
+    }
+
+    fun friendlyPlaybackError(
+        errorCodeName: String,
+        rawMessage: String?,
+        isCatchup: Boolean
+    ): String {
+        if (isCatchup) {
+            return when (errorCodeName) {
+                "ERROR_CODE_IO_BAD_HTTP_STATUS" ->
+                    "Catch-up is not available for this show on JioTV."
+                "ERROR_CODE_PARSING_MANIFEST_MALFORMED" ->
+                    "Could not parse catch-up stream manifest."
+                else -> rawMessage ?: "Catch-up playback error ($errorCodeName)"
+            }
+        }
+        return rawMessage ?: "Playback error ($errorCodeName)"
+    }
+}

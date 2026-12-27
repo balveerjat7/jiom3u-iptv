@@ -852,8 +852,17 @@ fun ChannelLogoBox(
         contentAlignment = Alignment.Center
     ) {
         if (channel.logoUrl.isNotBlank()) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val targetPx = with(androidx.compose.ui.platform.LocalDensity.current) { (sizeDp.dp).roundToPx().coerceAtLeast(32) }
+            val req = androidx.compose.runtime.remember(channel.logoUrl, targetPx) {
+                coil.request.ImageRequest.Builder(context)
+                    .data(channel.logoUrl)
+                    .size(targetPx, targetPx)
+                    .precision(coil.size.Precision.INEXACT)
+                    .build()
+            }
             AsyncImage(
-                model = channel.logoUrl,
+                model = req,
                 contentDescription = channel.name,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize().padding(1.dp)

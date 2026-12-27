@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -99,25 +100,46 @@ private const val LOOKBACK_HOURS = EpgCatchupPolicy.DEFAULT_LOOKBACK_HOURS
 private const val HORIZON_HOURS = 36
 private const val TOTAL_HOURS = LOOKBACK_HOURS + HORIZON_HOURS
 private const val DP_PER_MINUTE = 4.0f // 240.dp per hour (120.dp per 30m slot)
-private val LOGO_COL_WIDTH = 72.dp
-private val POSTER_COL_WIDTH = 56.dp
+private val LOGO_COL_WIDTH = 56.dp
+private val POSTER_COL_WIDTH = 86.dp
+private val POSTER_IMG_WIDTH = 80.dp
+private val POSTER_IMG_HEIGHT = 45.dp // exact 16:9 sharp rectangular poster
 private val CHANNEL_COL_WIDTH = LOGO_COL_WIDTH + POSTER_COL_WIDTH
-private val ROW_HEIGHT = 86.dp
+private val ROW_HEIGHT = 76.dp
 private val HEADER_HEIGHT = 38.dp
 private val JUMP_OFFSETS = listOf(-24, -12, -6, 0, 6, 12, 18, 24, 36)
+private const val CULL_BUFFER_MS = 3L * 3600_000L
+private const val CULL_BUCKET_MS = 30L * 60_000L
+private val POSTER_BG = Color(0xFF0F131A)
 
-private fun formatCompactTime(ms: Long, includePeriod: Boolean): String {
-    val pattern = if (includePeriod) "h:mm a" else "h:mm"
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms)).lowercase(Locale.getDefault())
+private fun formatCompactTime(
+    ms: Long,
+    includePeriod: Boolean,
+    fmtWithPeriod: SimpleDateFormat,
+    fmtNoPeriod: SimpleDateFormat
+): String {
+    val fmt = if (includePeriod) fmtWithPeriod else fmtNoPeriod
+    return fmt.format(Date(ms)).lowercase(Locale.getDefault())
 }
 
-private fun formatCompactRange(startMs: Long, endMs: Long, currentDayOfYear: Int, dayFmt: SimpleDateFormat): String {
-    val startCal = Calendar.getInstance().apply { timeInMillis = startMs }
-    val endCal = Calendar.getInstance().apply { timeInMillis = endMs }
-    val samePeriod = startCal.get(Calendar.AM_PM) == endCal.get(Calendar.AM_PM)
-    val startStr = formatCompactTime(startMs, includePeriod = !samePeriod)
-    val endStr = formatCompactTime(endMs, includePeriod = true)
-    return if (startCal.get(Calendar.DAY_OF_YEAR) != currentDayOfYear) {
+private fun formatCompactRange(
+    startMs: Long,
+    endMs: Long,
+    currentDayOfYear: Int,
+    dayFmt: SimpleDateFormat,
+    fmtWithPeriod: SimpleDateFormat,
+    fmtNoPeriod: SimpleDateFormat,
+    cal: Calendar
+): String {
+    cal.timeInMillis = startMs
+    val startAmPm = cal.get(Calendar.AM_PM)
+    val startDay = cal.get(Calendar.DAY_OF_YEAR)
+    cal.timeInMillis = endMs
+    val endAmPm = cal.get(Calendar.AM_PM)
+    val samePeriod = startAmPm == endAmPm
+    val startStr = formatCompactTime(startMs, includePeriod = !samePeriod, fmtWithPeriod, fmtNoPeriod)
+    val endStr = formatCompactTime(endMs, includePeriod = true, fmtWithPeriod, fmtNoPeriod)
+    return if (startDay != currentDayOfYear) {
         "${dayFmt.format(Date(startMs))} $startStr–$endStr"
     } else {
         "$startStr–$endStr"
@@ -188,10 +210,30 @@ fun EpgScreen(
             (rawMs / 300_000L) * 300_000L
         }
     }
+    // Bucketed horizontal render window (~6–8h around viewport) prevents OOM from composing all 60h at once
+    val renderWindowStartMs by remember(timelineStartMs, pxPerMinute) {
+        derivedStateOf {
+            val mins = if (pxPerMinute > 0f) timelineScroll.value / pxPerMinute else LOOKBACK_HOURS * 60f
+            val rawMs = timelineStartMs + (mins * 60_000f).toLong() - CULL_BUFFER_MS
+            (rawMs / CULL_BUCKET_MS) * CULL_BUCKET_MS
+        }
+    }
+    val renderWindowEndMs by remember(timelineStartMs, pxPerMinute) {
+        derivedStateOf {
+            val mins = if (pxPerMinute > 0f) timelineScroll.value / pxPerMinute else LOOKBACK_HOURS * 60f
+            val rawMs = timelineStartMs + (mins * 60_000f).toLong() + CULL_BUFFER_MS + 4L * 3600_000L
+            (rawMs / CULL_BUCKET_MS) * CULL_BUCKET_MS
+        }
+    }
 
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
+    val timeNoPeriodFmt = remember { SimpleDateFormat("h:mm", Locale.getDefault()) }
     val dayFmt = remember { SimpleDateFormat("EEE", Locale.getDefault()) }
     val fullDayFmt = remember { SimpleDateFormat("EEE, h:mm a", Locale.getDefault()) }
+    val scratchCal = remember { Calendar.getInstance() }
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
+    val posterPxW = with(density) { POSTER_IMG_WIDTH.roundToPx().coerceAtLeast(64) }
+    val posterPxH = with(density) { POSTER_IMG_HEIGHT.roundToPx().coerceAtLeast(36) }
 
     var selectedProgramPair by remember { mutableStateOf<Pair<Channel, EpgProgram>?>(null) }
     var categoryMenuOpen by remember { mutableStateOf(false) }
@@ -228,10 +270,14 @@ fun EpgScreen(
         list
     }
 
-    val currentHourOffset = if (pxPerHour > 0f) {
-        ((timelineScroll.value - nowOffsetPx) / pxPerHour).toInt()
-    } else 0
-    val isAwayFromLive = abs(timelineScroll.value - nowOffsetPx) > 120f
+    val currentHourOffset by remember(nowOffsetPx, pxPerHour) {
+        derivedStateOf {
+            if (pxPerHour > 0f) ((timelineScroll.value - nowOffsetPx) / pxPerHour).toInt() else 0
+        }
+    }
+    val isAwayFromLive by remember(nowOffsetPx) {
+        derivedStateOf { abs(timelineScroll.value - nowOffsetPx) > 120f }
+    }
     val hasActiveFilter = selectedCategory != "All" || selectedLanguage != "All"
 
     Column(
@@ -482,8 +528,8 @@ fun EpgScreen(
         androidx.compose.foundation.layout.BoxWithConstraints(
             modifier = Modifier.weight(1f).fillMaxWidth()
         ) {
-            val viewportTimelineWidth = maxWidth - CHANNEL_COL_WIDTH
-            val liveLineOffsetDp = with(density) { (nowOffsetPx - timelineScroll.value).toDp() }
+            val channelColPx = with(density) { CHANNEL_COL_WIDTH.toPx() }
+            val viewportTimelinePx = with(density) { (maxWidth - CHANNEL_COL_WIDTH).toPx() }
 
             Column(modifier = Modifier.fillMaxSize()) {
                 // Sticky Header Row: "CHANNEL | SHOW" corner + synced horizontal Time Ruler
@@ -650,57 +696,78 @@ fun EpgScreen(
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxSize()
-                                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                                                .padding(horizontal = 3.dp, vertical = 4.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.Center
                                         ) {
-                                            ChannelLogoBox(ch, sizeDp = 42, isHighlighted = isChannelPlaying)
-                                            Spacer(Modifier.height(3.dp))
+                                            ChannelLogoBox(ch, sizeDp = 34, isHighlighted = isChannelPlaying)
+                                            Spacer(Modifier.height(2.dp))
                                             Text(
                                                 ch.name,
                                                 color = if (isChannelPlaying) AccentCyan else TextPrimary,
-                                                fontSize = 9.5.sp,
+                                                fontSize = 8.5.sp,
                                                 fontWeight = if (isChannelPlaying) FontWeight.Bold else FontWeight.SemiBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             if (isChannelPlaying) {
-                                                Text("PLAYING", color = AccentCyan, fontSize = 7.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                                Text("PLAYING", color = AccentCyan, fontSize = 6.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                                             }
                                         }
                                     }
 
-                                    // Dynamic sharp rectangular program poster (no rounding!)
+                                    // Dynamic sharp rectangular 16:9 program poster (no rounding, zero clipping!)
                                     Box(
                                         modifier = Modifier
                                             .width(POSTER_COL_WIDTH)
                                             .fillMaxHeight()
-                                            .padding(end = 4.dp, top = 5.dp, bottom = 5.dp)
-                                            .clip(RectangleShape)
-                                            .background(BgElevated)
-                                            .border(0.5.dp, BorderSubtle.copy(alpha = 0.7f), RectangleShape),
+                                            .padding(horizontal = 3.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        val posterUrl = focusedProgram?.posterUrl.orEmpty()
-                                        if (posterUrl.isNotBlank()) {
-                                            AsyncImage(
-                                                model = posterUrl,
-                                                contentDescription = focusedProgram?.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else if (ch.logoUrl.isNotBlank()) {
-                                            AsyncImage(
-                                                model = ch.logoUrl,
-                                                contentDescription = ch.name,
-                                                contentScale = ContentScale.Fit,
-                                                modifier = Modifier.fillMaxSize().padding(4.dp).alpha(0.5f)
-                                            )
+                                        Box(
+                                            modifier = Modifier
+                                                .width(POSTER_IMG_WIDTH)
+                                                .height(POSTER_IMG_HEIGHT)
+                                                .clip(RectangleShape)
+                                                .background(POSTER_BG)
+                                                .border(0.5.dp, BorderSubtle.copy(alpha = 0.7f), RectangleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            val posterUrl = focusedProgram?.posterUrl.orEmpty()
+                                            if (posterUrl.isNotBlank()) {
+                                                val posterReq = remember(posterUrl, posterPxW, posterPxH) {
+                                                    coil.request.ImageRequest.Builder(appCtx)
+                                                        .data(posterUrl)
+                                                        .size(posterPxW, posterPxH)
+                                                        .precision(coil.size.Precision.INEXACT)
+                                                        .build()
+                                                }
+                                                AsyncImage(
+                                                    model = posterReq,
+                                                    contentDescription = focusedProgram?.title,
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else if (ch.logoUrl.isNotBlank()) {
+                                                val logoReq = remember(ch.logoUrl, posterPxH) {
+                                                    coil.request.ImageRequest.Builder(appCtx)
+                                                        .data(ch.logoUrl)
+                                                        .size(posterPxH, posterPxH)
+                                                        .precision(coil.size.Precision.INEXACT)
+                                                        .build()
+                                                }
+                                                AsyncImage(
+                                                    model = logoReq,
+                                                    contentDescription = ch.name,
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier.fillMaxSize().padding(4.dp).alpha(0.5f)
+                                                )
+                                            }
                                         }
                                     }
                                 }
 
-                                // Synced Horizontal Timeline (-24h past .. NOW .. +36h future)
+                                // Synced Horizontal Timeline (-24h past .. NOW .. +36h future, viewport-culled to prevent OOM)
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
@@ -728,8 +795,10 @@ fun EpgScreen(
                                                 )
                                             }
                                         } else {
+                                            val cullStart = maxOf(timelineStartMs, renderWindowStartMs)
+                                            val cullEnd = minOf(timelineEndMs, renderWindowEndMs)
                                             programs.forEachIndexed { idx, prog ->
-                                                if (prog.endMs <= timelineStartMs || prog.startMs >= timelineEndMs) return@forEachIndexed
+                                                if (prog.endMs <= cullStart || prog.startMs >= cullEnd) return@forEachIndexed
                                                 val visStart = maxOf(prog.startMs, timelineStartMs)
                                                 val nextStart = programs.getOrNull(idx + 1)?.startMs ?: timelineEndMs
                                                 val visEnd = minOf(prog.endMs, nextStart, timelineEndMs)
@@ -744,7 +813,10 @@ fun EpgScreen(
                                                 val isPastDisabled = isPast && !canCatchup
                                                 val isUltraNarrow = cardWidthDp < 58.dp
                                                 val isNarrow = cardWidthDp < 92.dp
-                                                val timeLabel = formatCompactRange(prog.startMs, prog.endMs, currentDayOfYear, dayFmt)
+                                                val timeLabel = formatCompactRange(
+                                                    prog.startMs, prog.endMs, currentDayOfYear,
+                                                    dayFmt, timeFmt, timeNoPeriodFmt, scratchCal
+                                                )
                                                 val hasReminder = !isLive && !isPast && reminderById.containsKey(
                                                     ProgramReminderManager.buildReminderId(ch.id, prog.startMs)
                                                 )
@@ -839,7 +911,7 @@ fun EpgScreen(
                                                             )
                                                         } else {
                                                             Text(
-                                                                formatCompactTime(prog.startMs, includePeriod = true),
+                                                                formatCompactTime(prog.startMs, true, timeFmt, timeNoPeriodFmt),
                                                                 color = if (canCatchup) AccentGreen else TextMuted,
                                                                 fontSize = 9.sp,
                                                                 maxLines = 1,
@@ -925,16 +997,21 @@ fun EpgScreen(
                 }
             }
 
-            // Single unbroken vertical RED LIVE line spanning from ruler top all the way down across all rows
-            if (liveLineOffsetDp >= 0.dp && liveLineOffsetDp <= viewportTimelineWidth) {
-                Box(
-                    modifier = Modifier
-                        .offset(x = CHANNEL_COL_WIDTH + liveLineOffsetDp)
-                        .width(2.dp)
-                        .fillMaxHeight()
-                        .background(AccentLive)
-                )
-            }
+            // Single unbroken vertical RED LIVE line (layout-phase offset = zero recomposition on scroll!)
+            Box(
+                modifier = Modifier
+                    .offset {
+                        val relPx = nowOffsetPx - timelineScroll.value
+                        val visible = relPx >= 0f && relPx <= viewportTimelinePx
+                        androidx.compose.ui.unit.IntOffset(
+                            x = if (visible) (channelColPx + relPx).toInt() else -100,
+                            y = 0
+                        )
+                    }
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .background(AccentLive)
+            )
         }
     }
 
@@ -960,18 +1037,26 @@ fun EpgScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (prog.posterUrl.isNotBlank()) {
+                        val dlgPosterReq = remember(prog.posterUrl) {
+                            coil.request.ImageRequest.Builder(appCtx)
+                                .data(prog.posterUrl)
+                                .size(640, 360)
+                                .precision(coil.size.Precision.INEXACT)
+                                .build()
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(112.dp)
+                                .aspectRatio(16f / 9f)
                                 .clip(RectangleShape)
-                                .background(BgElevated)
-                                .border(0.7.dp, BorderSubtle, RectangleShape)
+                                .background(POSTER_BG)
+                                .border(0.7.dp, BorderSubtle, RectangleShape),
+                            contentAlignment = Alignment.Center
                         ) {
                             AsyncImage(
-                                model = prog.posterUrl,
+                                model = dlgPosterReq,
                                 contentDescription = prog.title,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }

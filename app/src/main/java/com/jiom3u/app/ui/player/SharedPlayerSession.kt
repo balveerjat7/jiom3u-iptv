@@ -47,6 +47,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaStyleNotificationHelper
 import com.jiom3u.app.MainActivity
+import com.jiom3u.app.model.StreamFormatResolver
 import com.jiom3u.app.ui.ActivePlayback
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
@@ -97,6 +98,8 @@ class SharedPlayerState(
     var isMuted by mutableStateOf(false)
     var errorText by mutableStateOf<String?>(null)
         internal set
+    var lastErrorCodeName by mutableStateOf<String?>(null)
+        internal set
     var audioTracks by mutableStateOf<List<AudioTrackOption>>(emptyList())
         internal set
     var subtitleTracks by mutableStateOf<List<SubtitleTrackOption>>(emptyList())
@@ -114,6 +117,10 @@ class SharedPlayerState(
         internal set
     var isSeekable by mutableStateOf(false)
         internal set
+    var isLiveWindow by mutableStateOf(false)
+        internal set
+    var isBehindLiveEdge by mutableStateOf(false)
+        internal set
     var currentPositionMs by mutableStateOf(0L)
         internal set
     var durationMs by mutableStateOf(0L)
@@ -124,9 +131,19 @@ class SharedPlayerState(
     fun refreshPlaybackPosition() {
         val dur = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val live = exoPlayer.isCurrentMediaItemLive
         durationMs = dur
         currentPositionMs = if (dur > 0L) pos.coerceAtMost(dur) else pos
+        isLiveWindow = live
         isSeekable = exoPlayer.isCurrentMediaItemSeekable && dur > 0L
+        isBehindLiveEdge = live && dur > 0L && (dur - currentPositionMs) > 25_000L
+    }
+
+    fun jumpToLiveEdge() {
+        exoPlayer.seekToDefaultPosition()
+        val dur = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        if (dur > 0L) currentPositionMs = dur
+        isBehindLiveEdge = false
     }
 
     fun seekTo(positionMs: Long) {
@@ -134,6 +151,7 @@ class SharedPlayerState(
         val target = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
         exoPlayer.seekTo(target)
         currentPositionMs = target
+        isBehindLiveEdge = isLiveWindow && dur > 0L && (dur - target) > 25_000L
     }
 
     fun seekBy(deltaMs: Long) {
@@ -262,7 +280,9 @@ fun rememberSharedPlayerState(
 ): SharedPlayerState {
     val channel = playback.channel
     val streamUrl = playback.overrideUrl ?: channel.streamUrl
-    var retryToken by remember(channel.id) { mutableIntStateOf(0) }
+    val isCatchupStream = StreamFormatResolver.isCatchupStream(streamUrl, playback.catchupTitle != null)
+    val useChannelDrm = StreamFormatResolver.shouldAttachChannelDrm(streamUrl, channel.drmLicenseKey, isCatchupStream)
+    var retryToken by remember(channel.id, isCatchupStream) { mutableIntStateOf(0) }
     val currentOnSwitchChannel by rememberUpdatedState(onSwitchChannel)
     val currentOnAudioOnlyChange by rememberUpdatedState(onAudioOnlyChange)
 
@@ -278,7 +298,7 @@ fun rememberSharedPlayerState(
     val effectiveUserAgent = channel.userAgent.ifBlank { customUserAgent }
         .ifBlank { "JioM3U-IPTV/1.15 (Android; Media3)" }
 
-    val state = remember(channel.id) {
+    val state = remember(channel.id, isCatchupStream, useChannelDrm) {
         val headers = HashMap<String, String>()
         if (channel.referer.isNotBlank()) headers["Referer"] = channel.referer
         val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
@@ -290,7 +310,7 @@ fun rememberSharedPlayerState(
             .build()
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-        if (channel.drmLicenseKey.isNotBlank()) {
+        if (useChannelDrm) {
             val isClearKey = channel.drmLicenseType.contains("clearkey", ignoreCase = true)
             val isWidevine = channel.drmLicenseType.contains("widevine", ignoreCase = true)
             runCatching {
@@ -413,14 +433,15 @@ fun rememberSharedPlayerState(
         val itemBuilder = MediaItem.Builder()
             .setUri(Uri.parse(streamUrl))
             .setMediaMetadata(metaBuilder.build())
-        val lower = streamUrl.lowercase()
-        when {
-            channel.manifestType.equals("mpd", ignoreCase = true) || lower.contains(".mpd") || lower.contains("/live/mpd/") ->
-                itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
-            lower.contains(".m3u8") || lower.contains("/live/") ->
-                itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
-            lower.contains(".ism") ->
-                itemBuilder.setMimeType(MimeTypes.APPLICATION_SS)
+        val mimeKey = StreamFormatResolver.resolveMimeTypeKey(
+            streamUrl = streamUrl,
+            channelManifestType = channel.manifestType,
+            isCatchup = isCatchupStream
+        )
+        when (mimeKey) {
+            StreamFormatResolver.MIME_KEY_DASH -> itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+            StreamFormatResolver.MIME_KEY_HLS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            StreamFormatResolver.MIME_KEY_SS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_SS)
         }
         state.exoPlayer.setMediaItem(itemBuilder.build())
         state.exoPlayer.prepare()
@@ -448,6 +469,7 @@ fun rememberSharedPlayerState(
                 state.isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     state.errorText = null
+                    state.refreshPlaybackPosition()
                 }
             }
 
@@ -550,9 +572,14 @@ fun rememberSharedPlayerState(
                 val msg = error.message ?: "Playback error (${error.errorCodeName})"
                 com.jiom3u.app.data.AppLogger.error(
                     "Player",
-                    "Ch='${channel.name}' code=${error.errorCodeName} msg=$msg"
+                    "Ch='${channel.name}' code=${error.errorCodeName} catchup=$isCatchupStream msg=$msg"
                 )
-                state.errorText = msg
+                state.lastErrorCodeName = error.errorCodeName
+                state.errorText = StreamFormatResolver.friendlyPlaybackError(
+                    errorCodeName = error.errorCodeName,
+                    rawMessage = msg,
+                    isCatchup = isCatchupStream
+                )
                 state.isBuffering = false
             }
         }
@@ -568,8 +595,10 @@ fun rememberSharedPlayerState(
         }
     }
 
-    LaunchedEffect(state.errorText, autoReconnect) {
-        if (state.errorText != null && autoReconnect) {
+    LaunchedEffect(state.errorText, autoReconnect, isCatchupStream) {
+        if (state.errorText != null && autoReconnect &&
+            StreamFormatResolver.shouldAutoReconnect(state.lastErrorCodeName.orEmpty(), isCatchupStream)
+        ) {
             delay(3500)
             if (state.errorText != null) retryToken++
         }

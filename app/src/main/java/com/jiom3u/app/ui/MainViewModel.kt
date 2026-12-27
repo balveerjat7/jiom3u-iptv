@@ -629,6 +629,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playCatchup(channel: Channel, program: EpgProgram) {
+        if (channel.isJioChannel && program.srno.isBlank()) {
+            viewModelScope.launch {
+                val resolved = resolveJioCatchupProgram(channel, program)
+                startCatchupPlayback(channel, resolved)
+            }
+        } else {
+            startCatchupPlayback(channel, program)
+        }
+    }
+
+    private suspend fun resolveJioCatchupProgram(channel: Channel, program: EpgProgram): EpgProgram {
+        val baseUrl = settingsStore.effectiveJioBaseUrl()
+        val now = System.currentTimeMillis()
+        val dayMs = 86_400_000L
+        val guessOffset = (((program.startMs - now) / dayMs).toInt()).coerceIn(-7, 0)
+        val candidates = listOf(guessOffset, (guessOffset - 1).coerceAtLeast(-7), 0).distinct()
+        for (offset in candidates) {
+            val epg = jioApi.fetchChannelEpg(baseUrl, channel.jioChannelId, offset).getOrNull() ?: continue
+            val match = epg.firstOrNull { kotlin.math.abs(it.startMs - program.startMs) <= 5 * 60_000L }
+                ?: epg.firstOrNull {
+                    it.title.equals(program.title, ignoreCase = true) &&
+                        kotlin.math.abs(it.startMs - program.startMs) <= 30 * 60_000L
+                }
+            if (match != null && match.srno.isNotBlank()) {
+                return program.copy(
+                    srno = match.srno,
+                    startMs = match.startMs,
+                    endMs = match.endMs,
+                    posterUrl = program.posterUrl.ifBlank { match.posterUrl }
+                )
+            }
+        }
+        return program
+    }
+
+    private fun startCatchupPlayback(channel: Channel, program: EpgProgram) {
         val url = if (channel.isJioChannel) {
             jioApi.buildCatchupUrl(settingsStore.effectiveJioBaseUrl(), channel.jioChannelId, program)
         } else if (channel.catchupSource.isNotBlank()) {

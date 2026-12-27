@@ -183,7 +183,14 @@ class JioTvApiClient(private val httpClient: OkHttpClient) {
 
     fun buildCatchupUrl(baseUrl: String, channelId: String, program: EpgProgram): String {
         val trimmed = baseUrl.trimEnd('/')
-        return "$trimmed/catchup/stream/$channelId.m3u8?start=${program.startMs}&end=${program.endMs}&srno=${program.srno}"
+        val params = buildList {
+            add("start=${program.startMs}")
+            add("end=${program.endMs}")
+            if (program.srno.isNotBlank()) {
+                add("srno=${java.net.URLEncoder.encode(program.srno, "UTF-8")}")
+            }
+        }.joinToString("&")
+        return "$trimmed/catchup/stream/$channelId.m3u8?$params"
     }
 
     private fun normalizeIndianNumber(raw: String): String {
