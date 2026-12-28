@@ -2,6 +2,8 @@ package com.jiom3u.app.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -22,6 +24,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
@@ -307,6 +310,7 @@ class AppUpdateManager(
                     tempFile.copyTo(targetFile, overwrite = true)
                     tempFile.delete()
                 }
+                verifyApkMatchesInstalledApp(targetFile).getOrThrow()
                 onProgress(UpdateDownloadState.ReadyToInstall(targetFile))
                 Result.success(targetFile)
             }
@@ -338,18 +342,58 @@ class AppUpdateManager(
         }
     }
 
-    fun launchInstaller(apkFile: File): Result<Unit> = runCatching {
-        if (!apkFile.exists()) error("APK file not found")
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    /**
+     * Verifies that the downloaded APK has the same package name and signing
+     * certificate(s) as the installed app. Deletes the APK on any mismatch or
+     * parse failure so it can never be handed to the system installer.
+     */
+    private fun verifyApkMatchesInstalledApp(apkFile: File): Result<Unit> = runCatching {
+        @Suppress("DEPRECATION")
+        val legacyFlags = PackageManager.GET_SIGNATURES
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            legacyFlags
         }
-        context.startActivity(intent)
+        val installed = context.packageManager.getPackageInfo(context.packageName, flags)
+        val candidate = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            ?: error("Downloaded APK could not be parsed")
+        if (candidate.packageName != installed.packageName) {
+            error("APK package name does not match the installed app")
+        }
+        if (!signingCertificateDigestsMatch(installed.signingCertificates(), candidate.signingCertificates())) {
+            error("APK signing certificate does not match the installed app")
+        }
+    }.onFailure {
+        runCatching { apkFile.delete() }
+        AppLogger.error("Update", "APK verification failed: ${it.message}", it)
+    }
+
+    private fun PackageInfo.signingCertificates(): List<ByteArray> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            val legacySignatures = signatures
+            legacySignatures.map { it.toByteArray() }
+        }
+    }
+
+    suspend fun launchInstaller(apkFile: File): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!apkFile.exists()) error("APK file not found")
+            verifyApkMatchesInstalledApp(apkFile).getOrThrow()
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(intent)
+        }
     }
 
     companion object {
@@ -361,6 +405,23 @@ class AppUpdateManager(
         private const val GITHUB_API_LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
         private const val USER_AGENT = "JioM3U-Updater/${BuildConfig.VERSION_NAME}"
         private val APK_URL_REGEX = Regex("""https://[^\s\)"'>]+\.apk""")
+
+        internal fun signingCertificateDigestsMatch(
+            installed: List<ByteArray>,
+            candidate: List<ByteArray>
+        ): Boolean {
+            if (installed.isEmpty() || installed.size != candidate.size) return false
+            val unmatched = candidate.map { sha256(it) }.toMutableList()
+            for (digest in installed.map { sha256(it) }) {
+                val index = unmatched.indexOfFirst { MessageDigest.isEqual(it, digest) }
+                if (index < 0) return false
+                unmatched.removeAt(index)
+            }
+            return true
+        }
+
+        private fun sha256(bytes: ByteArray): ByteArray =
+            MessageDigest.getInstance("SHA-256").digest(bytes)
 
         fun compareVersions(a: String, b: String): Int {
             val pa = a.removePrefix("v").split(".").map { it.filter { ch -> ch.isDigit() }.toIntOrNull() ?: 0 }
