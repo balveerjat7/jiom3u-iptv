@@ -359,8 +359,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!updateManager.canInstallPackages()) {
                 updateManager.openInstallPermissionSettings()
             } else {
-                updateManager.launchInstaller(state.apkFile).onFailure {
-                    emitMessage("Could not launch installer: ${it.message}")
+                viewModelScope.launch {
+                    updateManager.launchInstaller(state.apkFile).onFailure {
+                        emitMessage("Could not launch installer: ${it.message}")
+                    }
                 }
             }
         }
