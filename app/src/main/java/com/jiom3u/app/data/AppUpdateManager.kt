@@ -375,7 +375,7 @@ class AppUpdateManager(
         } else {
             @Suppress("DEPRECATION")
             val legacySignatures = signatures
-            legacySignatures.map { it.toByteArray() }
+            legacySignatures?.map { it.toByteArray() }.orEmpty()
         }
     }
 
