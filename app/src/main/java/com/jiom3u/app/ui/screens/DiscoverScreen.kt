@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,11 +21,15 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -52,6 +57,7 @@ import com.jiom3u.app.model.DiscoverLogic
 import com.jiom3u.app.model.EpgProgram
 import com.jiom3u.app.ui.theme.AccentAmber
 import com.jiom3u.app.ui.theme.AccentCyan
+import com.jiom3u.app.ui.theme.AccentIndigo
 import com.jiom3u.app.ui.theme.AccentLive
 import com.jiom3u.app.ui.theme.BgCard
 import com.jiom3u.app.ui.theme.BgDeep
@@ -358,6 +364,9 @@ fun DiscoverScreen(
     nextPlaying: Map<String, EpgProgram>,
     upcomingEpg: Map<String, List<EpgProgram>>,
     recentChannels: List<Channel>,
+    languages: List<String>,
+    selectedLanguage: String,
+    onSelectLanguage: (String) -> Unit,
     hideSubscription: Boolean,
     nowLookup: (Channel) -> EpgProgram?,
     nextLookup: (Channel) -> EpgProgram?,
@@ -379,31 +388,39 @@ fun DiscoverScreen(
     var surpriseSeed by remember { mutableIntStateOf(0) }
     var selectedShow by remember { mutableStateOf<DiscoverLogic.Show?>(null) }
     var catchupHint by remember { mutableStateOf(false) }
+    var languageMenuOpen by remember { mutableStateOf(false) }
 
-    val topLive = remember(channels, nowPlaying, recentChannels, hideSubscription, mood, nowMs) {
-        DiscoverLogic.rankLive(channels, nowLookup, recentChannels, hideSubscription, mood, nowMs)
+    val filteredChannels = remember(channels, selectedLanguage) {
+        DiscoverLogic.filterByLanguage(channels, selectedLanguage)
     }
-    val favoritesNow = remember(channels, nowPlaying, recentChannels, hideSubscription, mood, nowMs) {
+    val filteredRecent = remember(recentChannels, selectedLanguage) {
+        DiscoverLogic.filterByLanguage(recentChannels, selectedLanguage)
+    }
+
+    val topLive = remember(filteredChannels, nowPlaying, filteredRecent, hideSubscription, mood, nowMs) {
+        DiscoverLogic.rankLive(filteredChannels, nowLookup, filteredRecent, hideSubscription, mood, nowMs)
+    }
+    val favoritesNow = remember(filteredChannels, nowPlaying, filteredRecent, hideSubscription, mood, nowMs) {
         if (mood == DiscoverLogic.Mood.FAVORITES || mood == DiscoverLogic.Mood.FOR_YOU) {
             DiscoverLogic.rankLive(
-                channels, nowLookup, recentChannels, hideSubscription,
+                filteredChannels, nowLookup, filteredRecent, hideSubscription,
                 DiscoverLogic.Mood.FAVORITES, nowMs, limit = 8
             )
         } else emptyList()
     }
-    val affinityNow = remember(channels, nowPlaying, recentChannels, hideSubscription, mood, nowMs) {
+    val affinityNow = remember(filteredChannels, nowPlaying, filteredRecent, hideSubscription, mood, nowMs) {
         if (mood == DiscoverLogic.Mood.FOR_YOU || mood == DiscoverLogic.Mood.FAVORITES) {
-            DiscoverLogic.rankAffinity(channels, nowLookup, recentChannels, hideSubscription, mood, nowMs)
+            DiscoverLogic.rankAffinity(filteredChannels, nowLookup, filteredRecent, hideSubscription, mood, nowMs)
         } else emptyList()
     }
-    val upcoming = remember(channels, nextPlaying, recentChannels, hideSubscription, mood, nowMs) {
-        DiscoverLogic.rankUpcoming(channels, nextLookup, recentChannels, hideSubscription, mood, nowMs)
+    val upcoming = remember(filteredChannels, nextPlaying, filteredRecent, hideSubscription, mood, nowMs) {
+        DiscoverLogic.rankUpcoming(filteredChannels, nextLookup, filteredRecent, hideSubscription, mood, nowMs)
     }
-    val shows = remember(channels, upcomingEpg, recentChannels, hideSubscription, mood, nowMs) {
+    val shows = remember(filteredChannels, upcomingEpg, filteredRecent, hideSubscription, mood, nowMs) {
         DiscoverLogic.groupCatchup(
-            channels = channels,
+            channels = filteredChannels,
             programsFor = { upcomingLookup(it, upcomingEpg, nowMs) },
-            recentChannels = recentChannels,
+            recentChannels = filteredRecent,
             hideSubscription = hideSubscription,
             mood = mood,
             nowMs = nowMs
@@ -433,6 +450,87 @@ fun DiscoverScreen(
                         Text("Discover", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         Text("Hand-picked live and past shows for you", color = TextMuted, fontSize = 11.sp)
                     }
+                }
+            }
+
+            if (languages.size > 1) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            val langActive = selectedLanguage != "All"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (langActive) AccentIndigo.copy(alpha = 0.22f) else BgCard)
+                                    .border(1.dp, if (langActive) AccentIndigo else BorderSubtle, RoundedCornerShape(10.dp))
+                                    .clickable { languageMenuOpen = true }
+                                    .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (langActive) "Language: $selectedLanguage" else "Language: All",
+                                    color = if (langActive) AccentIndigo else TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    Icons.Default.ArrowDropDown,
+                                    contentDescription = "Select Language",
+                                    tint = if (langActive) AccentIndigo else TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = languageMenuOpen,
+                                onDismissRequest = { languageMenuOpen = false },
+                                modifier = Modifier.background(BgCard).heightIn(max = 320.dp)
+                            ) {
+                                languages.forEach { lang ->
+                                    val isSel = lang == selectedLanguage
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (lang == "All") "All Languages" else lang,
+                                                color = if (isSel) AccentIndigo else TextPrimary,
+                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                                fontSize = 13.sp
+                                            )
+                                        },
+                                        onClick = {
+                                            languageMenuOpen = false
+                                            selectedShow = null
+                                            onSelectLanguage(lang)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        if (selectedLanguage != "All") {
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(BgElevated)
+                                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        selectedShow = null
+                                        onSelectLanguage("All")
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear Language", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
                 }
             }
 
@@ -536,7 +634,11 @@ fun DiscoverScreen(
                         }
                     } else {
                         Text(
-                            "No program data available yet. Refresh the EPG in Guide or Sources.",
+                            if (selectedLanguage != "All") {
+                                "No $selectedLanguage programs available yet. Pick another language or All."
+                            } else {
+                                "No program data available yet. Refresh the EPG in Guide or Sources."
+                            },
                             color = TextSecondary,
                             fontSize = 12.sp
                         )

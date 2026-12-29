@@ -65,6 +65,13 @@ object DiscoverLogic {
         return !channel.isHidden && !(hideSubscription && channel.isJioChannel && channel.requiresSubscription)
     }
 
+    /** Filter channels to the selected language; "All" (or blank) keeps everything. */
+    fun filterByLanguage(channels: List<Channel>, language: String): List<Channel> {
+        val target = language.trim()
+        if (target.isEmpty() || target.equals("All", ignoreCase = true)) return channels
+        return channels.filter { it.language.equals(target, ignoreCase = true) }
+    }
+
     private fun haystack(channel: Channel, program: EpgProgram): String {
         return listOf(channel.group, program.category, program.title, channel.name)
             .joinToString(" ").lowercase(Locale.ROOT)

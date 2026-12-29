@@ -12,6 +12,7 @@ class DiscoverLogicTest {
         id: String,
         name: String = "Star Plus",
         group: String = "Entertainment",
+        language: String = "",
         isFavorite: Boolean = false,
         isHd: Boolean = false,
         isJioChannel: Boolean = false,
@@ -25,6 +26,7 @@ class DiscoverLogicTest {
         name = name,
         streamUrl = "http://127.0.0.1:5001/live/$id",
         group = group,
+        language = language,
         isFavorite = isFavorite,
         isHd = isHd,
         isJioChannel = isJioChannel,
@@ -141,6 +143,17 @@ class DiscoverLogicTest {
         assertEquals("Taarak Mehta Episode 2", shows.first().title)
         assertEquals(3, shows.first().episodes.size)
         assertFalse(shows.first().episodes.any { it.program.title == "No Srno Show" })
+    }
+
+    @Test
+    fun filterByLanguageKeepsOnlySelectedLanguage() {
+        val hindi = channel("h1", language = "Hindi")
+        val tamil = channel("t1", language = "Tamil")
+        val unknown = channel("u1", language = "")
+        val list = listOf(hindi, tamil, unknown)
+        assertEquals(listOf("h1"), DiscoverLogic.filterByLanguage(list, "hindi").map { it.id })
+        assertEquals(list, DiscoverLogic.filterByLanguage(list, "All"))
+        assertEquals(emptyList<String>(), DiscoverLogic.filterByLanguage(list, "Bengali").map { it.id })
     }
 
     @Test
