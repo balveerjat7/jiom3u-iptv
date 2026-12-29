@@ -14,7 +14,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -47,8 +49,12 @@ class PlaylistRepository(
     private val epgPrefetchTimestamps = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val epgPrefetchInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val xmltvSyncMutex = Mutex()
+    private val epgMapsMutex = Mutex()
+    private val epgFetchSemaphore = Semaphore(3)
+    private val lastEpgPruneAt = java.util.concurrent.atomic.AtomicLong(0L)
 
     suspend fun loadFromCache() = withContext(Dispatchers.IO) {
+        runCatching { db.pruneExpiredEpg() }
         ensureDefaultJioPlaylist()
         _playlists.value = db.getPlaylists()
         _channels.value = db.getAllChannelsWithEdits()
@@ -422,20 +428,28 @@ class PlaylistRepository(
                     if (!resp.isSuccessful) error("EPG HTTP ${resp.code}")
                     val body = resp.body ?: error("Empty EPG response")
                     val isGz = epgUrl.endsWith(".gz", ignoreCase = true)
-                    val collected = mutableListOf<EpgProgram>()
-                    XmltvParser.parseStream(body.byteStream(), isGzipHint = isGz) { batch ->
-                        collected.addAll(batch)
+                    // Stream straight to DB in small batches: never accumulate the whole XMLTV
+                    // file in a List<EpgProgram> (that caused huge multi-hundred-MB heap spikes).
+                    val pending = ArrayList<EpgProgram>(500)
+                    XmltvParser.parseStream(
+                        inputStream = body.byteStream(),
+                        isGzipHint = isGz
+                    ) { batch ->
+                        pending.addAll(batch)
+                        if (pending.size >= 500) {
+                            db.insertEpgBatch(pending)
+                            count += pending.size
+                            pending.clear()
+                        }
                     }
-                    if (collected.isNotEmpty()) {
-                        val keys = collected.map { it.channelKey }.distinct()
-                        db.clearEpgForKeys(keys)
-                        db.insertEpgBatch(collected)
-                        count = collected.size
+                    if (pending.isNotEmpty()) {
+                        db.insertEpgBatch(pending)
+                        count += pending.size
+                        pending.clear()
                     }
                 }
-                _nowPlaying.value = db.getNowPlayingMap()
-                _nextPlaying.value = db.getNextProgramMap()
-                _upcomingEpg.value = db.getUpcomingProgramsMap()
+                runCatching { db.pruneExpiredEpg() }
+                refreshEpgMapsSafe()
                 AppLogger.info("EPG", "Synced $count XMLTV programs")
                 count
             }.onFailure { err ->
@@ -592,16 +606,20 @@ class PlaylistRepository(
         return inserted
     }
 
-    suspend fun fetchJioChannelSchedule(jioChannelId: String, offset: Int = 0): Result<List<EpgProgram>> =
+    suspend fun fetchJioChannelSchedule(
+        jioChannelId: String,
+        offset: Int = 0,
+        refreshMaps: Boolean = true
+    ): Result<List<EpgProgram>> =
         withContext(Dispatchers.IO) {
             val baseUrl = settingsStore.effectiveJioBaseUrl()
-            val res = jioApi.fetchChannelEpg(baseUrl, jioChannelId, offset)
+            val res = epgFetchSemaphore.withPermit {
+                jioApi.fetchChannelEpgResolved(baseUrl, jioChannelId, offset)
+            }
             res.onSuccess { list ->
                 if (list.isNotEmpty()) {
                     db.replaceEpgForKeyRange("jio:$jioChannelId", list)
-                    _nowPlaying.value = db.getNowPlayingMap()
-                    _nextPlaying.value = db.getNextProgramMap()
-                    _upcomingEpg.value = db.getUpcomingProgramsMap()
+                    if (refreshMaps) refreshEpgMapsSafe()
                 }
             }.onFailure { err ->
                 AppLogger.warn("EPG", "Jio EPG failed for id=$jioChannelId offset=$offset: ${err.message}")
@@ -625,21 +643,23 @@ class PlaylistRepository(
             epgPrefetchTimestamps[key] = now
             val baseUrl = settingsStore.effectiveJioBaseUrl()
             val merged = mutableListOf<EpgProgram>()
-            val minOffset = if (includeTomorrow) -1 else 0
-            val maxOffset = if (includeTomorrow) 2 else 0
-            for (offset in minOffset..maxOffset) {
-                jioApi.fetchChannelEpg(baseUrl, jioChannelId, offset).onSuccess { merged.addAll(it) }
+            val offsets = if (includeTomorrow) listOf(0, -1, 1, 2) else listOf(0)
+            epgFetchSemaphore.withPermit {
+                for (offset in offsets) {
+                    jioApi.fetchChannelEpgResolved(baseUrl, jioChannelId, offset)
+                        .onSuccess { merged.addAll(it) }
+                }
             }
             val deduped = merged
                 .distinctBy { it.startMs }
                 .sortedBy { it.startMs }
             if (deduped.isNotEmpty()) {
                 db.replaceEpgForKeyRange("jio:$jioChannelId", deduped)
-                if (refreshMaps) {
-                    _nowPlaying.value = db.getNowPlayingMap()
-                    _nextPlaying.value = db.getNextProgramMap()
-                    _upcomingEpg.value = db.getUpcomingProgramsMap(horizonHours = 48)
-                }
+                if (refreshMaps) refreshEpgMapsSafe()
+            }
+            val lastPrune = lastEpgPruneAt.get()
+            if (now - lastPrune > 6L * 3600_000L && lastEpgPruneAt.compareAndSet(lastPrune, now)) {
+                runCatching { db.pruneExpiredEpg() }
             }
         } finally {
             epgPrefetchInFlight.remove(key)
@@ -678,7 +698,7 @@ class PlaylistRepository(
         nowMs: Long = System.currentTimeMillis(),
         lookbackHours: Int = com.jiom3u.app.model.EpgCatchupPolicy.DEFAULT_LOOKBACK_HOURS
     ): List<EpgProgram> {
-        val accepted = mutableListOf<EpgProgram>()
+        val accepted = ArrayList<EpgProgram>()
         val keys = lookupKeysFor(channel)
         val minOverlapMs = 2 * 60_000L
         val windowStart = nowMs - lookbackHours * 3600_000L
@@ -686,30 +706,72 @@ class PlaylistRepository(
             val list = map[k]?.filter { it.endMs > windowStart }?.sortedBy { it.startMs } ?: continue
             for (prog in list) {
                 if (prog.endMs <= prog.startMs) continue
-                val overlapsExisting = accepted.any { existing ->
-                    val overlapStart = maxOf(existing.startMs, prog.startMs)
+                var idx = java.util.Collections.binarySearch(
+                    accepted,
+                    prog,
+                    compareBy<EpgProgram> { it.startMs }
+                )
+                if (idx < 0) idx = -idx - 1
+                var overlaps = false
+                var j = idx - 1
+                while (j >= 0 && accepted[j].endMs > prog.startMs + minOverlapMs) {
+                    val existing = accepted[j]
                     val overlapEnd = minOf(existing.endMs, prog.endMs)
-                    (overlapEnd - overlapStart) > minOverlapMs
+                    val overlapStart = maxOf(existing.startMs, prog.startMs)
+                    if (overlapEnd - overlapStart > minOverlapMs) overlaps = true
+                    j--
                 }
-                if (!overlapsExisting) {
-                    accepted.add(prog)
+                var kIdx = idx
+                while (!overlaps && kIdx < accepted.size && accepted[kIdx].startMs < prog.endMs - minOverlapMs) {
+                    val existing = accepted[kIdx]
+                    val overlapEnd = minOf(existing.endMs, prog.endMs)
+                    val overlapStart = maxOf(existing.startMs, prog.startMs)
+                    if (overlapEnd - overlapStart > minOverlapMs) overlaps = true
+                    kIdx++
+                }
+                if (!overlaps) {
+                    accepted.add(idx, prog)
                 }
             }
         }
-        return accepted.sortedBy { it.startMs }
+        return accepted
     }
 
-    fun getCachedScheduleFor(channel: Channel, fromMs: Long, toMs: Long): List<EpgProgram> {
-        for (k in lookupKeysFor(channel)) {
-            val list = db.getProgramsForKey(k, fromMs, toMs)
-            if (list.isNotEmpty()) return list
+    suspend fun getCachedScheduleFor(channel: Channel, fromMs: Long, toMs: Long): List<EpgProgram> =
+        withContext(Dispatchers.IO) {
+            for (k in lookupKeysFor(channel)) {
+                val list = db.getProgramsForKey(k, fromMs, toMs)
+                if (list.isNotEmpty()) return@withContext list
+            }
+            emptyList()
         }
-        return emptyList()
+
+    /** Looks for an already-cached Jio program with a verified srno (runs on IO dispatcher). */
+    suspend fun findCachedJioProgram(jioChannelId: String, target: EpgProgram): EpgProgram? =
+        withContext(Dispatchers.IO) {
+            if (jioChannelId.isBlank()) return@withContext null
+            val list = db.getProgramsForKey(
+                "jio:$jioChannelId",
+                target.startMs - 10L * 60_000L,
+                target.endMs + 10L * 60_000L
+            )
+            val match = com.jiom3u.app.model.CatchupLogic.CatchupMatchPolicy.findBestMatch(list, target)
+                ?: return@withContext null
+            com.jiom3u.app.model.CatchupLogic.CatchupMatchPolicy.mergeTargetWithMatch(target, match)
+        }
+
+    /** Reflect a favorite change immediately in the channel flow, before SQLite finishes. */
+    fun updateFavoriteInMemory(channelId: String, isFavorite: Boolean) {
+        val current = _channels.value
+        val updated = com.jiom3u.app.model.ChannelState.withFavorite(current, channelId, isFavorite)
+        if (updated !== current) _channels.value = updated
     }
 
-    suspend fun toggleFavorite(channel: Channel) = withContext(Dispatchers.IO) {
+    suspend fun toggleFavorite(channel: Channel, desiredFavorite: Boolean? = null) = withContext(Dispatchers.IO) {
         val edit = db.getEdit(channel.id)
-        db.saveEdit(edit.copy(isFavorite = !edit.isFavorite))
+        val nextFavorite = desiredFavorite ?: !edit.isFavorite
+        updateFavoriteInMemory(channel.id, nextFavorite)
+        db.saveEdit(edit.copy(isFavorite = nextFavorite))
         refreshFlows()
     }
 
@@ -757,9 +819,14 @@ class PlaylistRepository(
     }
 
     suspend fun markPlayed(channel: Channel) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
         val edit = db.getEdit(channel.id)
-        db.saveEdit(edit.copy(lastPlayedAt = System.currentTimeMillis()))
-        refreshFlows()
+        db.saveEdit(edit.copy(lastPlayedAt = now))
+        // Only update lastPlayedAt in the in-memory channel list. Full refreshFlows() here
+        // used to reload every channel + all 3 EPG maps from SQLite on every channel tap.
+        _channels.value = _channels.value.map { ch ->
+            if (ch.id == channel.id) ch.copy(lastPlayedAt = now) else ch
+        }
     }
 
     suspend fun resetAllChannelEdits() = withContext(Dispatchers.IO) {
@@ -812,9 +879,15 @@ class PlaylistRepository(
     }
 
     suspend fun refreshNowPlaying() = withContext(Dispatchers.IO) {
-        _nowPlaying.value = db.getNowPlayingMap()
-        _nextPlaying.value = db.getNextProgramMap()
-        _upcomingEpg.value = db.getUpcomingProgramsMap()
+        refreshEpgMapsSafe()
+    }
+
+    private suspend fun refreshEpgMapsSafe() {
+        epgMapsMutex.withLock {
+            _nowPlaying.value = db.getNowPlayingMap()
+            _nextPlaying.value = db.getNextProgramMap()
+            _upcomingEpg.value = db.getUpcomingProgramsMap()
+        }
     }
 
     private fun refreshFlows() {

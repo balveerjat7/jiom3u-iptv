@@ -108,7 +108,7 @@ class ChannelDatabase(context: Context) :
             )
             """.trimIndent()
         )
-        db.execSQL("CREATE INDEX idx_epg_key_time ON epg_programs(channel_key, start_ms, end_ms)")
+        ensureEpgIndexes(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -117,6 +117,43 @@ class ChannelDatabase(context: Context) :
                 db.execSQL("ALTER TABLE channel_edits ADD COLUMN is_protected INTEGER NOT NULL DEFAULT 0")
             }
         }
+        if (oldVersion < 3) {
+            // Collapse historical duplicates created by plain INSERTs before adding the UNIQUE index.
+            // Prefer keeping rows that already carry a non-blank srno (needed for catch-up).
+            runCatching {
+                db.execSQL(
+                    """
+                    DELETE FROM epg_programs
+                    WHERE srno = '' AND EXISTS (
+                        SELECT 1 FROM epg_programs b
+                        WHERE b.channel_key = epg_programs.channel_key
+                          AND b.start_ms = epg_programs.start_ms
+                          AND b.srno != ''
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "DELETE FROM epg_programs WHERE id NOT IN (SELECT MIN(id) FROM epg_programs GROUP BY channel_key, start_ms)"
+                )
+            }
+            runCatching { db.execSQL("DROP INDEX IF EXISTS idx_epg_key_time") }
+            ensureEpgIndexes(db)
+            pruneExpiredEpgOn(db)
+        }
+    }
+
+    private fun ensureEpgIndexes(db: SQLiteDatabase) {
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_epg_key_start ON epg_programs(channel_key, start_ms)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_epg_end_start ON epg_programs(end_ms, start_ms)")
+    }
+
+    fun pruneExpiredEpg(nowMs: Long = System.currentTimeMillis()) {
+        val db = writableDatabase
+        db.delete("epg_programs", "end_ms < ?", arrayOf((nowMs - EPG_RETENTION_PAST_MS).toString()))
+    }
+
+    private fun pruneExpiredEpgOn(db: SQLiteDatabase, nowMs: Long = System.currentTimeMillis()) {
+        db.delete("epg_programs", "end_ms < ?", arrayOf((nowMs - EPG_RETENTION_PAST_MS).toString()))
     }
 
     fun getPlaylists(): List<Playlist> {
@@ -405,15 +442,25 @@ class ChannelDatabase(context: Context) :
         }
     }
 
+    /**
+     * Upserts EPG rows keyed by UNIQUE(channel_key, start_ms).
+     * Rows with a non-blank srno REPLACE existing rows (so API-fetched srno fills in XMLTV rows),
+     * while rows with a blank srno (e.g. XMLTV without srno) IGNORE conflicts (so XMLTV syncs can
+     * never wipe out srno values already cached for catch-up).
+     */
     fun insertEpgBatch(programs: List<EpgProgram>) {
         if (programs.isEmpty()) return
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val stmt = db.compileStatement(
-                "INSERT INTO epg_programs (channel_key, title, description, category, start_ms, end_ms, poster_url, srno) VALUES (?,?,?,?,?,?,?,?)"
+            val insertIgnore = db.compileStatement(
+                "INSERT OR IGNORE INTO epg_programs (channel_key, title, description, category, start_ms, end_ms, poster_url, srno) VALUES (?,?,?,?,?,?,?,?)"
+            )
+            val insertReplace = db.compileStatement(
+                "INSERT OR REPLACE INTO epg_programs (channel_key, title, description, category, start_ms, end_ms, poster_url, srno) VALUES (?,?,?,?,?,?,?,?)"
             )
             programs.forEach { p ->
+                val stmt = if (p.srno.isNotBlank()) insertReplace else insertIgnore
                 stmt.clearBindings()
                 stmt.bindString(1, p.channelKey)
                 stmt.bindString(2, p.title)
@@ -433,9 +480,11 @@ class ChannelDatabase(context: Context) :
 
     fun getNowPlayingMap(nowMs: Long = System.currentTimeMillis()): Map<String, EpgProgram> {
         val map = HashMap<String, EpgProgram>()
+        // Deliberately exclude `description`: maps are refreshed every minute and on channel taps,
+        // and loading long text blobs for every channel was driving CursorWindow memory spikes.
         readableDatabase.rawQuery(
             """
-            SELECT channel_key, title, description, category, start_ms, end_ms, poster_url, srno
+            SELECT channel_key, title, category, start_ms, end_ms, poster_url, srno
             FROM epg_programs
             WHERE start_ms <= ? AND end_ms >= ?
             """.trimIndent(),
@@ -447,12 +496,12 @@ class ChannelDatabase(context: Context) :
                     map[key] = EpgProgram(
                         channelKey = key,
                         title = c.getString(1),
-                        description = c.getString(2),
-                        category = c.getString(3),
-                        startMs = c.getLong(4),
-                        endMs = c.getLong(5),
-                        posterUrl = c.getString(6),
-                        srno = c.getString(7)
+                        description = "",
+                        category = c.getString(2),
+                        startMs = c.getLong(3),
+                        endMs = c.getLong(4),
+                        posterUrl = c.getString(5),
+                        srno = c.getString(6)
                     )
                 }
             }
@@ -465,7 +514,7 @@ class ChannelDatabase(context: Context) :
         val windowEnd = nowMs + 6L * 3600_000L
         readableDatabase.rawQuery(
             """
-            SELECT channel_key, title, description, category, start_ms, end_ms, poster_url, srno
+            SELECT channel_key, title, category, start_ms, end_ms, poster_url, srno
             FROM epg_programs
             WHERE start_ms > ? AND start_ms <= ?
             ORDER BY start_ms ASC
@@ -478,12 +527,12 @@ class ChannelDatabase(context: Context) :
                     map[key] = EpgProgram(
                         channelKey = key,
                         title = c.getString(1),
-                        description = c.getString(2),
-                        category = c.getString(3),
-                        startMs = c.getLong(4),
-                        endMs = c.getLong(5),
-                        posterUrl = c.getString(6),
-                        srno = c.getString(7)
+                        description = "",
+                        category = c.getString(2),
+                        startMs = c.getLong(3),
+                        endMs = c.getLong(4),
+                        posterUrl = c.getString(5),
+                        srno = c.getString(6)
                     )
                 }
             }
@@ -493,24 +542,27 @@ class ChannelDatabase(context: Context) :
 
     fun replaceEpgForKeyRange(channelKey: String, programs: List<EpgProgram>) {
         if (programs.isEmpty()) return
-        val minStart = programs.minOf { it.startMs }
-        val maxEnd = programs.maxOf { it.endMs }
+        val distinct = programs.distinctBy { it.startMs }
+        if (distinct.isEmpty()) return
+        val minStart = distinct.minOf { it.startMs }
+        val maxEnd = distinct.maxOf { it.endMs }
         val db = writableDatabase
         db.beginTransaction()
         try {
+            // Overlap-aware delete: also removes boundary-straddling rows (start < maxEnd && end > minStart).
             db.delete(
                 "epg_programs",
-                "channel_key = ? AND start_ms >= ? AND end_ms <= ?",
-                arrayOf(channelKey, minStart.toString(), maxEnd.toString())
+                "channel_key = ? AND start_ms < ? AND end_ms > ?",
+                arrayOf(channelKey, maxEnd.toString(), minStart.toString())
             )
             val stmt = db.compileStatement(
-                "INSERT INTO epg_programs (channel_key, title, description, category, start_ms, end_ms, poster_url, srno) VALUES (?,?,?,?,?,?,?,?)"
+                "INSERT OR REPLACE INTO epg_programs (channel_key, title, description, category, start_ms, end_ms, poster_url, srno) VALUES (?,?,?,?,?,?,?,?)"
             )
-            programs.forEach { p ->
+            distinct.forEach { p ->
                 stmt.clearBindings()
                 stmt.bindString(1, p.channelKey)
                 stmt.bindString(2, p.title)
-                stmt.bindString(3, p.description)
+                stmt.bindString(3, if (p.description.length > MAX_EPG_DESC_LEN) p.description.take(MAX_EPG_DESC_LEN) else p.description)
                 stmt.bindString(4, p.category)
                 stmt.bindLong(5, p.startMs)
                 stmt.bindLong(6, p.endMs)
@@ -602,7 +654,8 @@ class ChannelDatabase(context: Context) :
     }
 
     companion object {
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
         private const val MAX_EPG_DESC_LEN = 2000
+        private const val EPG_RETENTION_PAST_MS = 48L * 3600_000L
     }
 }

@@ -4,11 +4,11 @@ JioM3U IPTV uses or integrates with the following third-party open-source projec
 
 ## Bundled Binary
 
-### JioTV Go (`jiotv-go/jiotv_go` v3.22.0)
+### JioTV Go (`jiotv-go/jiotv_go`, latest upstream release)
 - **Repository:** https://github.com/jiotv-go/jiotv_go
 - **License:** Creative Commons Attribution 4.0 International (**CC BY 4.0**)
 - **License text:** https://creativecommons.org/licenses/by/4.0/
-- **Usage:** Release APKs bundle unmodified prebuilt Android binaries (`jiotv_go-android-arm64` and `jiotv_go-android5-armv7`) downloaded directly from the official `v3.22.0` GitHub Release during CI builds as `libjiotv_go.so`.
+- **Usage:** Release APKs bundle unmodified prebuilt Android binaries (`jiotv_go-android-arm64` and `jiotv_go-android5-armv7`) downloaded directly from the official latest GitHub Release during CI builds as `libjiotv_go.so` (via `.github/scripts/download-jiotv-go.sh`).
 - **Changes made:** None to the binary itself. It is launched locally by the app as a background process on `127.0.0.1` (or `0.0.0.0` only if the user explicitly enables LAN sharing).
 - **Note:** This app is an independent community project and is **not endorsed by** the JioTV Go authors or by Reliance Jio.
 

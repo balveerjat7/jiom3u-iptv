@@ -657,6 +657,8 @@ fun EpgScreen(
                                 )
                             LaunchedEffect(ch.id, needsExtendedFetch) {
                                 if (needsExtendedFetch) {
+                                    // Debounce so fast scrolling past rows doesn't fire a prefetch storm.
+                                    kotlinx.coroutines.delay(600)
                                     onPrefetchExtendedEpg(ch)
                                 }
                             }

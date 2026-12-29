@@ -39,6 +39,11 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" > /dev/null
 
+      - name: Download latest embedded JioTV Go binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/download-jiotv-go.sh
+
       - name: Run unit tests
         run: gradle testReleaseUnitTest --no-daemon
 

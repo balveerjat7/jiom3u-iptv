@@ -1,5 +1,6 @@
 package com.jiom3u.app.server
 
+import com.jiom3u.app.model.CatchupLogic
 import com.jiom3u.app.model.EpgProgram
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -150,34 +151,90 @@ class JioTvApiClient(private val httpClient: OkHttpClient) {
             httpClient.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) error("EPG request failed (${resp.code})")
-                val root = json.parseToJsonElement(body).jsonObject
-                val arr = root["epg"]?.jsonArray ?: return@use emptyList()
-                arr.mapNotNull { elem ->
-                    val o = elem.jsonObject
-                    val title = o["showname"]?.jsonPrimitive?.content ?: return@mapNotNull null
-                    val startMs = o["startEpoch"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
-                    val endMs = o["endEpoch"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
-                    val desc = o["description"]?.jsonPrimitive?.content.orEmpty()
-                    val cat = o["showCategory"]?.jsonPrimitive?.content.orEmpty()
-                    val poster = o["episodePoster"]?.jsonPrimitive?.content.orEmpty()
-                    val posterUrl = when {
-                        poster.startsWith("http") -> poster
-                        poster.isNotBlank() -> "$trimmed/jtvposter/$poster"
-                        else -> ""
-                    }
-                    val srno = o["srno"]?.jsonPrimitive?.content.orEmpty()
-                    EpgProgram(
-                        channelKey = "jio:$channelId",
-                        title = title,
-                        description = desc,
-                        category = cat,
-                        startMs = if (startMs < 100_000_000_000L) startMs * 1000 else startMs,
-                        endMs = if (endMs < 100_000_000_000L) endMs * 1000 else endMs,
-                        posterUrl = posterUrl,
-                        srno = srno
-                    )
-                }
+                parseEpgJson(body, channelId, "$trimmed/jtvposter")
             }
+        }
+    }
+
+    /**
+     * Fetches Jio schedule with reliable `srno` and correct IST day for negative offsets.
+     *
+     * Why not always use `$baseUrl/epg/<id>/<offset>`? JioTV Go's WebEPGHandler corrects
+     * upstream `serverDate` against real "today" instead of `today + offset`, so for
+     * negative offsets (yesterday, etc.) it wrongly re-fetches today's schedule!
+     *
+     * Strategy:
+     * 1) Query Jio's public getepg JSON API directly (returns real srno + exact IST day).
+     * 2) Fall back to the JioTV Go server route (mainly useful for non-negative offsets
+     *    or if direct CDN fetch fails, e.g. remote server setup).
+     */
+    suspend fun fetchChannelEpgResolved(
+        baseUrl: String,
+        channelId: String,
+        offset: Int = 0
+    ): Result<List<EpgProgram>> {
+        val direct = fetchUpstreamChannelEpg(
+            channelId = channelId,
+            offset = offset,
+            posterBaseUrl = baseUrl
+        )
+        val directList = direct.getOrNull()
+        if (!directList.isNullOrEmpty()) return Result.success(directList)
+
+        val viaServer = fetchChannelEpg(baseUrl, channelId, offset)
+        val viaList = viaServer.getOrNull()
+        if (!viaList.isNullOrEmpty()) return viaServer
+        return if (direct.isFailure) direct else Result.success(emptyList())
+    }
+
+    suspend fun fetchUpstreamChannelEpg(
+        channelId: String,
+        offset: Int,
+        posterBaseUrl: String = "https://jiotvapi.cdn.jio.com"
+    ): Result<List<EpgProgram>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val encChannel = java.net.URLEncoder.encode(channelId, "UTF-8")
+            val url = "$UPSTREAM_EPG_URL?offset=$offset&channel_id=$encChannel&langId=6"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "okhttp/4.12.13")
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("Upstream EPG HTTP ${resp.code}")
+                parseEpgJson(body, channelId, "${posterBaseUrl.trimEnd('/')}/jtvposter")
+            }
+        }
+    }
+
+    private fun parseEpgJson(body: String, channelId: String, posterBase: String): List<EpgProgram> {
+        val root = json.parseToJsonElement(body).jsonObject
+        val arr = root["epg"]?.jsonArray ?: return emptyList()
+        return arr.mapNotNull { elem ->
+            val o = elem.jsonObject
+            val title = o["showname"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            val startMs = o["startEpoch"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+            val endMs = o["endEpoch"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+            val desc = o["description"]?.jsonPrimitive?.content.orEmpty()
+            val cat = o["showCategory"]?.jsonPrimitive?.content.orEmpty()
+            val poster = o["episodePoster"]?.jsonPrimitive?.content.orEmpty()
+            val posterUrl = when {
+                poster.startsWith("http") -> poster
+                poster.isNotBlank() -> "$posterBase/$poster"
+                else -> ""
+            }
+            val srno = CatchupLogic.normalizeSrno(o["srno"]?.jsonPrimitive?.content)
+            EpgProgram(
+                channelKey = "jio:$channelId",
+                title = title,
+                description = desc,
+                category = cat,
+                startMs = if (startMs < 100_000_000_000L) startMs * 1000 else startMs,
+                endMs = if (endMs < 100_000_000_000L) endMs * 1000 else endMs,
+                posterUrl = posterUrl,
+                srno = srno
+            )
         }
     }
 
@@ -186,11 +243,61 @@ class JioTvApiClient(private val httpClient: OkHttpClient) {
         val params = buildList {
             add("start=${program.startMs}")
             add("end=${program.endMs}")
-            if (program.srno.isNotBlank()) {
-                add("srno=${java.net.URLEncoder.encode(program.srno, "UTF-8")}")
+            val cleanSrno = CatchupLogic.normalizeSrno(program.srno)
+            if (cleanSrno.isNotBlank()) {
+                add("srno=${java.net.URLEncoder.encode(cleanSrno, "UTF-8")}")
             }
         }.joinToString("&")
         return "$trimmed/catchup/stream/$channelId.m3u8?$params"
+    }
+
+    fun buildCatchupRenderUrl(
+        baseUrl: String,
+        channelId: String,
+        program: EpgProgram,
+        quality: String = ""
+    ): String {
+        val trimmed = baseUrl.trimEnd('/')
+        val params = buildList {
+            add("start=${program.startMs}")
+            add("end=${program.endMs}")
+            val cleanSrno = CatchupLogic.normalizeSrno(program.srno)
+            if (cleanSrno.isNotBlank()) {
+                add("srno=${java.net.URLEncoder.encode(cleanSrno, "UTF-8")}")
+            }
+            if (quality.isNotBlank() && !quality.equals("auto", ignoreCase = true)) {
+                add("q=${java.net.URLEncoder.encode(quality, "UTF-8")}")
+            }
+        }.joinToString("&")
+        return "$trimmed/catchup/render/$channelId?$params"
+    }
+
+    /**
+     * Resolves the best playable catch-up stream for a Jio program by reading JioTV Go's
+     * own catch-up player page. For DRM channels this yields a `/render.mpd?auth=...` DASH
+     * URL plus a `/drm?auth=...` Widevine license URL; for non-DRM channels it yields the
+     * HLS `/catchup/stream/...m3u8` URL.
+     */
+    suspend fun fetchCatchupRender(
+        baseUrl: String,
+        channelId: String,
+        program: EpgProgram,
+        quality: String = ""
+    ): Result<CatchupRenderInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = buildCatchupRenderUrl(baseUrl, channelId, program, quality)
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "okhttp/4.12.13")
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val html = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("Catch-up render failed (HTTP ${resp.code})")
+                CatchupRenderParser.parseHtml(html, baseUrl)
+                    ?: error("Catch-up stream URL not found in response")
+            }
+        }
     }
 
     private fun normalizeIndianNumber(raw: String): String {
@@ -207,6 +314,8 @@ class JioTvApiClient(private val httpClient: OkHttpClient) {
     }
 
     companion object {
+        private const val UPSTREAM_EPG_URL = "https://jiotvapi.cdn.jio.com/apis/v1.3/getepg/get"
+
         val CATEGORY_MAP = mapOf(
             0 to "General",
             5 to "Entertainment",

@@ -121,6 +121,8 @@ private val DRAWER_POSTER_BG = Color(0xFF0F131A)
 internal fun CategoryChannelSwitcherDrawer(
     channels: List<Channel>,
     currentChannel: Channel,
+    selectedCategory: String,
+    onSelectCategory: (String) -> Unit,
     selectedLanguage: String,
     onSelectLanguage: (String) -> Unit,
     timeFmt: SimpleDateFormat,
@@ -135,9 +137,6 @@ internal fun CategoryChannelSwitcherDrawer(
     onPlayCatchup: (Channel, EpgProgram) -> Unit = { ch, _ -> onSelectChannel(ch) }
 ) {
     var drawerSearch by remember { mutableStateOf("") }
-    var selectedCategory by remember {
-        mutableStateOf(currentChannel.group.ifBlank { "All" })
-    }
     var showCatMenu by remember { mutableStateOf(false) }
     var showLangMenu by remember { mutableStateOf(false) }
 
@@ -322,7 +321,7 @@ internal fun CategoryChannelSwitcherDrawer(
                                 },
                                 onClick = {
                                     showCatMenu = false
-                                    selectedCategory = cat
+                                    onSelectCategory(cat)
                                 }
                             )
                         }

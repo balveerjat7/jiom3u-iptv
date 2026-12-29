@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Larger centered mark for the splash screen -->
+    <path
+        android:pathData="M24,22 L84,22 A12,12 0,0 1,96 34 L96,72 A12,12 0,0 1,84 84 L24,84 A12,12 0,0 1,12 72 L12,34 A12,12 0,0 1,24 22 Z"
+        android:fillColor="#13203B"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="5"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M43,36 L72,53 L43,70 Z"
+        android:fillColor="#F8FAFC"
+        android:strokeColor="#F8FAFC"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M84,28 A6,6 0,1 1,84 40 A6,6 0,1 1,84 28 Z"
+        android:fillColor="#F43F5E" />
+    <path
+        android:pathData="M33,86 L28,96 M75,86 L80,96"
+        android:strokeColor="#6366F1"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round" />
+</vector>

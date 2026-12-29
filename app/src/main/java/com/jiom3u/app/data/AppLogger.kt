@@ -7,20 +7,32 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 object AppLogger {
-    private const val MAX_LINES = 250
     private const val MAX_LINE_LEN = 420
     private const val MAX_CRASH_BYTES = 16_000
     private const val LOG_DIR = "logs"
     private const val LOG_FILE = "app_log.txt"
     private const val CRASH_FILE = "last_crash.txt"
+    private const val WRITE_DEBOUNCE_MS = 400L
 
     private val lock = Any()
-    private val ringBuffer = ArrayDeque<String>(MAX_LINES)
+    private val ring = LogRingBuffer(totalCapacity = 1200, noisyTagCapacity = 120)
     private var logFile: File? = null
     private var crashFile: File? = null
     private var crashHandlerInstalled = false
+
+    // Serial single-thread executor so disk writes NEVER run on caller/main thread,
+    // bursts coalesce via debounce, and clear()/flush order is strictly serialized.
+    private val ioExecutor: ExecutorService by lazy {
+        Executors.newSingleThreadExecutor { r ->
+            Thread(r, "AppLogger-IO").apply { isDaemon = true }
+        }
+    }
+    @Volatile private var flushPending = false
 
     private val querySecretRegex = Regex(
         """(?i)\b(token|access_?token|sso_?token|auth|username|user|password|pass|pwd|otp|key|api_?key|hdnea|jct|st|exp|hmac|secret)=([^&\s"']+)"""
@@ -41,12 +53,21 @@ object AppLogger {
         synchronized(lock) {
             if (logFile != null) return
             val dir = File(context.applicationContext.filesDir, LOG_DIR).apply { mkdirs() }
-            logFile = File(dir, LOG_FILE)
+            val lf = File(dir, LOG_FILE)
+            logFile = lf
             crashFile = File(dir, CRASH_FILE)
             runCatching {
-                val existing = logFile?.takeIf { it.exists() }?.readLines().orEmpty()
-                ringBuffer.clear()
-                existing.takeLast(MAX_LINES).forEach { ringBuffer.addLast(it) }
+                if (lf.exists()) {
+                    // Stream lines instead of readLines() so a large file never spikes heap.
+                    val loaded = ArrayList<String>()
+                    lf.bufferedReader().useLines { seq ->
+                        seq.forEach { line ->
+                            loaded.add(line)
+                            if (loaded.size > 1400) loaded.removeAt(0)
+                        }
+                    }
+                    loaded.forEach { ring.addRawLoadedLine(it) }
+                }
             }
         }
         info(
@@ -71,7 +92,10 @@ object AppLogger {
                     val cf = crashFile ?: File(dir, CRASH_FILE).also { crashFile = it }
                     cf.writeText(report)
                 }
+            }
+            runCatching {
                 error("CRASH", "Uncaught exception on ${thread.name}: ${throwable.javaClass.simpleName}: ${throwable.message}")
+                flushBlocking()
             }
             previous?.uncaughtException(thread, throwable)
         }
@@ -95,10 +119,58 @@ object AppLogger {
         val safeMsg = redactSecrets(rawMessage).replace('\n', ' ').replace('\r', ' ').take(MAX_LINE_LEN)
         val line = "${timestamp()} [$level/$tag] $safeMsg"
         synchronized(lock) {
-            if (ringBuffer.size >= MAX_LINES) ringBuffer.removeFirst()
-            ringBuffer.addLast(line)
-            runCatching {
-                logFile?.writeText(ringBuffer.joinToString("\n") + "\n")
+            ring.addFormatted(line, tag)
+        }
+        scheduleFlush()
+    }
+
+    private fun scheduleFlush() {
+        val file = synchronized(lock) { logFile } ?: return
+        synchronized(lock) {
+            if (flushPending) return
+            flushPending = true
+        }
+        runCatching {
+            ioExecutor.execute {
+                try {
+                    Thread.sleep(WRITE_DEBOUNCE_MS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+                writeSnapshotToDisk(file)
+                synchronized(lock) { flushPending = false }
+            }
+        }.onFailure {
+            synchronized(lock) { flushPending = false }
+        }
+    }
+
+    private fun flushBlocking() {
+        val file = synchronized(lock) { logFile } ?: return
+        runCatching {
+            ioExecutor.submit {
+                writeSnapshotToDisk(file)
+                synchronized(lock) { flushPending = false }
+            }.get(2, TimeUnit.SECONDS)
+        }
+    }
+
+    /** Runs only on the single-thread IO executor, so writes are strictly ordered. */
+    private fun writeSnapshotToDisk(file: File) {
+        val snapshot = synchronized(lock) { ring.snapshot() }
+        runCatching {
+            if (snapshot.isEmpty()) {
+                if (file.exists()) file.delete()
+                return
+            }
+            val parent = file.parentFile
+            if (parent != null && !parent.exists()) parent.mkdirs()
+            val tmp = File(parent, "${file.name}.tmp")
+            tmp.writeText(snapshot.joinToString("\n") + "\n")
+            if (file.exists()) file.delete()
+            if (!tmp.renameTo(file)) {
+                file.writeText(snapshot.joinToString("\n") + "\n")
+                tmp.delete()
             }
         }
     }
@@ -111,12 +183,12 @@ object AppLogger {
         runCatching { crashFile?.takeIf { it.exists() }?.readText().orEmpty() }.getOrDefault("")
     }
 
-    fun getLogCount(): Int = synchronized(lock) { ringBuffer.size }
+    fun getLogCount(): Int = synchronized(lock) { ring.size }
 
     fun getFormattedReport(context: Context): String {
         val header = buildDeviceHeader(context)
         val crash = getLastCrash()
-        val lines = synchronized(lock) { ringBuffer.toList() }
+        val lines = synchronized(lock) { ring.snapshot() }
         return buildString {
             appendLine(header)
             appendLine("Generated: ${timestamp()}")
@@ -141,8 +213,18 @@ object AppLogger {
 
     fun clear() {
         synchronized(lock) {
-            ringBuffer.clear()
-            runCatching { logFile?.delete() }
+            ring.clear()
+        }
+        runCatching {
+            ioExecutor.execute {
+                runCatching {
+                    synchronized(lock) { logFile }?.delete()
+                    synchronized(lock) { crashFile }?.delete()
+                }
+            }
+        }
+        // Also delete crash report immediately so Settings UI reflects Clear right away.
+        synchronized(lock) {
             runCatching { crashFile?.delete() }
         }
     }

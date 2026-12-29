@@ -5,7 +5,7 @@
 <h1 align="center">JioM3U IPTV</h1>
 
 <p align="center">
-  <strong>JioM3U IPTV</strong> is a fast, modern Android IPTV player built with <strong>Kotlin, Jetpack Compose, Material 3, and AndroidX Media3 (ExoPlayer)</strong>. It combines an optional built-in <strong><a href="https://github.com/jiotv-go/jiotv_go">JioTV Go</a></strong> (<code>v3.22.0</code>) local server with full M3U, Xtream Codes, and XMLTV EPG support in one clean app.
+  <strong>JioM3U IPTV</strong> is a fast, modern Android IPTV player built with <strong>Kotlin, Jetpack Compose, Material 3, and AndroidX Media3 (ExoPlayer)</strong>. It combines an optional built-in <strong><a href="https://github.com/jiotv-go/jiotv_go">JioTV Go</a></strong> (always latest release) local server with full M3U, Xtream Codes, and XMLTV EPG support in one clean app.
 </p>
 
 > **Disclaimer:** JioM3U IPTV is **NOT** an official Jio or JioTV app. It is not affiliated with, endorsed by, or sponsored by Reliance Jio Infocomm Limited or any broadcaster. The app does not host or distribute any TV streams; it only plays content provided by the user's own account, playlists, or third-party public directories.
@@ -93,7 +93,7 @@
 - **Lock Screen & Headphone Controls:** Full `MediaSession` integration with media notification controls and audio focus handling.
 
 ### Built-in JioTV Go Server (Optional)
-- Runs embedded **JioTV Go `v3.22.0`** as an Android foreground service (Android 15 `dataSync` `onTimeout` safe).
+- Runs embedded **JioTV Go (latest upstream release, auto-fetched at build time)** as an Android foreground service (Android 15 `dataSync` `onTimeout` safe).
 - In-app **OTP Login / Logout**, Start / Stop / Restart controls, live server logs, `Copy M3U` & `Copy EPG` URLs, DRM toggle, remote server mode, and optional LAN sharing (`0.0.0.0`) with explicit security warning.
 
 ### Appearance, Updates & Diagnostics
@@ -131,9 +131,11 @@ JioM3U IPTV collects **no analytics, no ads, and no telemetry**. All personal da
 ## Building from Source
 
 1. Clone this repository.
-2. Download the prebuilt JioTV Go `v3.22.0` Android binaries from [jiotv-go/jiotv_go Releases](https://github.com/jiotv-go/jiotv_go/releases/tag/v3.22.0) and place them at:
-   - `app/src/main/jniLibs/arm64-v8a/libjiotv_go.so`
-   - `app/src/main/jniLibs/armeabi-v7a/libjiotv_go.so`
+2. Fetch the latest prebuilt JioTV Go Android binaries from [jiotv-go/jiotv_go Releases](https://github.com/jiotv-go/jiotv_go/releases/latest) (with `gh` authenticated):
+   ```bash
+   bash .github/scripts/download-jiotv-go.sh
+   ```
+   This places them at `app/src/main/jniLibs/arm64-v8a/libjiotv_go.so` and `app/src/main/jniLibs/armeabi-v7a/libjiotv_go.so`. CI (PR + release) uses the same script automatically.
 3. Configure your Android SDK path in `local.properties` (SDK 35, JDK 17+, Gradle 8.8).
 4. Run unit tests:
    ```bash
@@ -149,5 +151,5 @@ JioM3U IPTV collects **no analytics, no ads, and no telemetry**. All personal da
 
 ## License & Third-Party Notices
 
-- Release APKs bundle unmodified prebuilt binaries of **[jiotv-go/jiotv_go](https://github.com/jiotv-go/jiotv_go) (`v3.22.0`)**, which is licensed under **[Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)**.
+- Release APKs bundle unmodified prebuilt binaries of **[jiotv-go/jiotv_go](https://github.com/jiotv-go/jiotv_go) (latest upstream release)**, which is licensed under **[Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)**.
 - See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for full attribution details covering JioTV Go, public playlist/EPG projects, and Android open-source libraries.
