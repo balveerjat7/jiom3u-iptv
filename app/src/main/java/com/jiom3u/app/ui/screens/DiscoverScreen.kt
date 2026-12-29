@@ -76,6 +76,17 @@ private fun timeRange(program: EpgProgram): String {
     return "${fmt.format(Date(program.startMs))} - ${fmt.format(Date(program.endMs))}"
 }
 
+private fun channelLabel(channel: Channel): String = buildString {
+    append(channel.name)
+    if (channel.language.isNotBlank()) append(" • ${channel.language}")
+}
+
+private fun showLanguages(show: DiscoverLogic.Show): String =
+    show.episodes.mapNotNull { it.channel.language.takeIf(String::isNotBlank) }
+        .distinct()
+        .take(2)
+        .joinToString(" / ")
+
 @Composable
 private fun PosterThumb(
     url: String,
@@ -170,6 +181,17 @@ private fun PickCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            if (pick.channel.language.isNotBlank()) {
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    pick.channel.language,
+                    color = AccentCyan,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.width(4.dp))
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(4.dp))
@@ -241,10 +263,21 @@ private fun ShowCard(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(3.dp))
+        val languages = showLanguages(show)
         Text(
-            "${show.episodes.size} episodes • ${show.reason}",
-            color = TextMuted,
+            buildString {
+                if (languages.isNotBlank()) append("$languages • ")
+                append("${show.episodes.size} episodes")
+            },
+            color = AccentCyan,
             fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            show.reason,
+            color = TextMuted,
+            fontSize = 9.5.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -297,7 +330,7 @@ private fun EpisodeDialog(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                "${ep.channel.name} • ${timeRange(ep.program)}",
+                                "${channelLabel(ep.channel)} • ${timeRange(ep.program)}",
                                 color = TextMuted,
                                 fontSize = 10.sp
                             )
@@ -429,7 +462,7 @@ fun DiscoverScreen(
                 val heroChannel = heroEpisode?.channel ?: heroPick?.channel
                 val heroSubtitle = heroEpisode?.program?.let { episodeTimeFormat.format(Date(it.startMs)) }
                     ?: heroPick?.program?.let { timeRange(it) }
-                val heroReason = heroEpisode?.let { "Past episode • ${it.channel.name}" }
+                val heroReason = heroEpisode?.let { "Past episode • ${channelLabel(it.channel)}" }
                     ?: heroPick?.reason.orEmpty()
                 val heroPoster = heroEpisode?.program?.posterUrl ?: heroPick?.program?.posterUrl.orEmpty()
                 val hasHero = heroChannel != null && heroTitle != null
@@ -478,7 +511,7 @@ fun DiscoverScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(Modifier.height(3.dp))
-                                Text("${heroChannel.name} • $heroSubtitle", color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${channelLabel(heroChannel)} • $heroSubtitle", color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(heroReason, color = TextMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Spacer(Modifier.height(8.dp))
                                 Row(
@@ -568,7 +601,7 @@ fun DiscoverScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(pick.program.title, color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${pick.channel.name} • ${minutesLeft(pick.program, nowMs)} min left", color = TextMuted, fontSize = 10.5.sp)
+                            Text("${channelLabel(pick.channel)} • ${minutesLeft(pick.program, nowMs)} min left", color = TextMuted, fontSize = 10.5.sp)
                         }
                         Icon(Icons.Default.PlayArrow, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(18.dp))
                     }
