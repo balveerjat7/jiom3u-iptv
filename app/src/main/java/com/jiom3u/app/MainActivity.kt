@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Settings
@@ -72,6 +73,7 @@ import com.jiom3u.app.ui.player.HomeMiniPlayer
 import com.jiom3u.app.ui.player.PlayerScreen
 import com.jiom3u.app.ui.player.SharedPlayerState
 import com.jiom3u.app.ui.player.rememberSharedPlayerState
+import com.jiom3u.app.ui.screens.DiscoverScreen
 import com.jiom3u.app.ui.screens.EpgScreen
 import com.jiom3u.app.ui.screens.HomeScreen
 import com.jiom3u.app.ui.screens.PinLockScreen
@@ -221,7 +223,14 @@ class MainActivity : ComponentActivity() {
                 val inPip by isInPipModeState
 
                 val snackbarHostState = remember { SnackbarHostState() }
-                var selectedTab by remember { mutableIntStateOf(0) }
+                // Live TV remains tab 0; Discover is the default landing tab so
+                // users see hand-picked live + catch-up without hunting through 800 channels.
+                val tabLive = 0
+                val tabDiscover = 1
+                val tabGuide = 2
+                val tabSources = 3
+                val tabSettings = 4
+                var selectedTab by remember { mutableIntStateOf(tabDiscover) }
                 var showJioLogin by remember { mutableStateOf(false) }
                 var editingChannel by remember { mutableStateOf<Channel?>(null) }
                 var pendingProtectedChannel by remember { mutableStateOf<Channel?>(null) }
@@ -357,7 +366,7 @@ class MainActivity : ComponentActivity() {
                         onImportM3uFile = { n, uri -> viewModel.importM3uFileSuspend(n, uri) },
                         onAddXtream = { n, h, u, p -> viewModel.addXtreamSuspend(n, h, u, p) },
                         onFinishSetup = {
-                            selectedTab = 0
+                            selectedTab = tabDiscover
                             viewModel.completeSetup()
                         }
                     )
@@ -418,29 +427,36 @@ class MainActivity : ComponentActivity() {
                                     indicatorColor = AccentCyan.copy(alpha = 0.14f)
                                 )
                                 NavigationBarItem(
-                                    selected = selectedTab == 0,
-                                    onClick = { selectedTab = 0 },
+                                    selected = selectedTab == tabLive,
+                                    onClick = { selectedTab = tabLive },
                                     icon = { Icon(Icons.Default.LiveTv, contentDescription = null) },
                                     label = { Text("Live TV") },
                                     colors = navColors
                                 )
                                 NavigationBarItem(
-                                    selected = selectedTab == 1,
-                                    onClick = { selectedTab = 1 },
+                                    selected = selectedTab == tabDiscover,
+                                    onClick = { selectedTab = tabDiscover },
+                                    icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
+                                    label = { Text("Discover") },
+                                    colors = navColors
+                                )
+                                NavigationBarItem(
+                                    selected = selectedTab == tabGuide,
+                                    onClick = { selectedTab = tabGuide },
                                     icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
                                     label = { Text("Guide") },
                                     colors = navColors
                                 )
                                 NavigationBarItem(
-                                    selected = selectedTab == 2,
-                                    onClick = { selectedTab = 2 },
+                                    selected = selectedTab == tabSources,
+                                    onClick = { selectedTab = tabSources },
                                     icon = { Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null) },
                                     label = { Text("Sources") },
                                     colors = navColors
                                 )
                                 NavigationBarItem(
-                                    selected = selectedTab == 3,
-                                    onClick = { selectedTab = 3 },
+                                    selected = selectedTab == tabSettings,
+                                    onClick = { selectedTab = tabSettings },
                                     icon = {
                                         BadgedBox(
                                             badge = {
@@ -460,7 +476,7 @@ class MainActivity : ComponentActivity() {
                     ) { innerPadding ->
                         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                             when (selectedTab) {
-                                0 -> HomeScreen(
+                                tabLive -> HomeScreen(
                                     channels = filteredChannels,
                                     recentChannels = recentChannels,
                                     playlists = playlists.filter { it.enabled },
@@ -486,12 +502,27 @@ class MainActivity : ComponentActivity() {
                                     onEditChannel = { editingChannel = it },
                                     onOpenJioLogin = { showJioLogin = true },
                                     onLoadFreeChannels = { viewModel.loadDefaultFreePlaylists(silent = false) },
-                                    onOpenPlaylists = { selectedTab = 2 },
+                                    onOpenPlaylists = { selectedTab = tabSources },
                                     activeChannelId = activePlayback?.channel?.id,
                                     inlinePlayerSlot = inlinePlayerSlot
                                 )
 
-                                1 -> EpgScreen(
+                                tabDiscover -> DiscoverScreen(
+                                    channels = visibleChannels,
+                                    nowPlaying = nowPlaying,
+                                    nextPlaying = nextPlaying,
+                                    upcomingEpg = upcomingEpg,
+                                    recentChannels = recentChannels,
+                                    hideSubscription = settings.jioHideSubscriptionChannels,
+                                    nowLookup = { ch -> viewModel.repository.getCurrentProgramFor(ch, nowPlaying) },
+                                    nextLookup = { ch -> viewModel.repository.getNextProgramFor(ch, nextPlaying) },
+                                    upcomingLookup = { ch, map, now -> viewModel.repository.getUpcomingProgramsFor(ch, map, now) },
+                                    onPlayLive = { openChannelWithGuard(it, switchToHome = false) },
+                                    onPlayCatchup = { ch, prog -> viewModel.playCatchup(ch, prog) },
+                                    inlinePlayerSlot = inlinePlayerSlot
+                                )
+
+                                tabGuide -> EpgScreen(
                                     channels = filteredChannels,
                                     categories = categories,
                                     selectedCategory = selectedCategory,
@@ -513,7 +544,7 @@ class MainActivity : ComponentActivity() {
                                     inlinePlayerSlot = inlinePlayerSlot
                                 )
 
-                                2 -> PlaylistsScreen(
+                                tabSources -> PlaylistsScreen(
                                     playlists = playlists,
                                     serverStatus = serverStatus,
                                     onStartServer = { viewModel.startServer() },
@@ -536,7 +567,7 @@ class MainActivity : ComponentActivity() {
                                     onNotify = { viewModel.emitMessage(it) }
                                 )
 
-                                3 -> SettingsScreen(
+                                tabSettings -> SettingsScreen(
                                     settings = settings,
                                     hiddenChannels = hiddenChannels,
                                     availableUpdate = availableUpdate,
@@ -588,7 +619,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenCatchup = {
                             viewModel.closePlayer()
-                            selectedTab = 1
+                            selectedTab = tabGuide
                         }
                     )
                 }
