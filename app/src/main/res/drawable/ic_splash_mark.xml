@@ -18,7 +18,7 @@
         android:strokeWidth="1.5"
         android:strokeLineJoin="round" />
     <path
-        android:pathData="M87,18 A7,7 0,1 1,87 32 A7,7 0,1 1,87 18 Z"
+        android:pathData="M84,28 A6,6 0,1 1,84 40 A6,6 0,1 1,84 28 Z"
         android:fillColor="#F43F5E" />
     <path
         android:pathData="M33,86 L28,96 M75,86 L80,96"
