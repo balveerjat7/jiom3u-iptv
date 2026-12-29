@@ -12,13 +12,16 @@ import com.jiom3u.app.data.BackupSummary
 import com.jiom3u.app.data.DeadChannelChecker
 import com.jiom3u.app.data.DeadChannelResult
 import com.jiom3u.app.model.AppSettings
+import com.jiom3u.app.model.CatchupLogic
 import com.jiom3u.app.model.Channel
+import com.jiom3u.app.model.EpgCatchupPolicy
 import com.jiom3u.app.model.EpgProgram
 import com.jiom3u.app.model.JioTvQuality
 import com.jiom3u.app.model.JioTvServerStatus
 import com.jiom3u.app.model.Playlist
 import com.jiom3u.app.model.ServerRunState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -39,7 +42,9 @@ data class ActivePlayback(
     val overrideUrl: String? = null,
     val quality: JioTvQuality = JioTvQuality.AUTO,
     val catchupTitle: String? = null,
-    val catchupPosterUrl: String? = null
+    val catchupPosterUrl: String? = null,
+    val overrideDrmLicenseUrl: String? = null,
+    val overrideDrmLicenseType: String? = null
 )
 
 data class DeadCheckUiState(
@@ -371,8 +376,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun scheduleJioEpgRetry() {
         if (epgRetryJob?.isActive == true) return
         epgRetryJob = viewModelScope.launch {
-            repeat(6) { attempt ->
-                if (attempt > 0) delay(20_000L)
+            repeat(3) { attempt ->
+                if (attempt > 0) delay(30_000L)
                 val res = repository.syncJioEpgXml()
                 if (res.isSuccess && (res.getOrNull() ?: 0) > 0) return@launch
             }
@@ -389,11 +394,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun prefetchExtendedEpgFor(channel: Channel, force: Boolean = false) {
         if (!channel.isJioChannel) return
-        val now = System.currentTimeMillis()
-        val existing = repository.getUpcomingProgramsFor(channel, upcomingEpg.value, now)
-        val latestEnd = existing.maxOfOrNull { it.endMs } ?: 0L
-        if (!force && existing.isNotEmpty() && latestEnd >= now + 34L * 3600_000L) return
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
+            val now = System.currentTimeMillis()
+            val existing = repository.getUpcomingProgramsFor(channel, upcomingEpg.value, now)
+            val latestEnd = existing.maxOfOrNull { it.endMs } ?: 0L
+            if (!force && existing.isNotEmpty() && latestEnd >= now + 34L * 3600_000L) return@launch
             repository.prefetchJioChannelEpg(channel.jioChannelId, includeTomorrow = true, force = force)
         }
     }
@@ -627,53 +632,121 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             repository.buildJioLiveUrl(settingsStore.effectiveJioBaseUrl(), current.channel.jioChannelId, quality)
         }
-        _activePlayback.value = current.copy(overrideUrl = url, quality = quality, catchupTitle = null, catchupPosterUrl = null)
+        _activePlayback.value = current.copy(
+            overrideUrl = url,
+            quality = quality,
+            catchupTitle = null,
+            catchupPosterUrl = null,
+            overrideDrmLicenseUrl = null,
+            overrideDrmLicenseType = null
+        )
     }
+
+    private var catchupResolveJob: Job? = null
 
     fun playCatchup(channel: Channel, program: EpgProgram) {
-        if (channel.isJioChannel && program.srno.isBlank()) {
-            viewModelScope.launch {
-                val resolved = resolveJioCatchupProgram(channel, program)
-                startCatchupPlayback(channel, resolved)
-            }
-        } else {
+        if (!channel.isJioChannel) {
             startCatchupPlayback(channel, program)
+            return
+        }
+        if (!channel.isCatchupAvailable) {
+            emitMessage("Catch-up is not available for this channel on JioTV.")
+            return
+        }
+        // Cancel any in-flight resolution from a rapid previous tap so only the last tap plays.
+        catchupResolveJob?.cancel()
+        catchupResolveJob = viewModelScope.launch {
+            try {
+                val resolved = ensureJioSrno(channel, program)
+                if (resolved == null || CatchupLogic.normalizeSrno(resolved.srno).isBlank()) {
+                    AppLogger.warn(
+                        "Catchup",
+                        "srno not found for '${channel.name}' '${program.title}' start=${program.startMs}"
+                    )
+                    emitMessage("Catch-up details not found for this show right now.")
+                    return@launch
+                }
+                val cleanProgram = resolved.copy(srno = CatchupLogic.normalizeSrno(resolved.srno))
+                val baseUrl = settingsStore.effectiveJioBaseUrl()
+                val q = settingsStore.current.jioDefaultQuality.apiValue
+                val renderRes = jioApi.fetchCatchupRender(baseUrl, channel.jioChannelId, cleanProgram, quality = q)
+                val info = renderRes.getOrNull()
+                if (info != null) {
+                    AppLogger.info(
+                        "Catchup",
+                        "Catch-up ready '${channel.name}' '${cleanProgram.title}' drm=${info.isDrm} srno=${cleanProgram.srno}"
+                    )
+                    _activePlayback.value = ActivePlayback(
+                        channel = channel,
+                        overrideUrl = info.playUrl,
+                        quality = settingsStore.current.jioDefaultQuality,
+                        catchupTitle = cleanProgram.title,
+                        catchupPosterUrl = cleanProgram.posterUrl.takeIf { it.isNotBlank() },
+                        overrideDrmLicenseUrl = info.licenseUrl.takeIf { it.isNotBlank() },
+                        overrideDrmLicenseType = if (info.licenseUrl.isNotBlank()) "widevine" else null
+                    )
+                } else if (channel.drmLicenseKey.isBlank()) {
+                    // Non-DRM channel fallback: direct HLS catch-up stream endpoint.
+                    val fallbackUrl = jioApi.buildCatchupUrl(baseUrl, channel.jioChannelId, cleanProgram)
+                    _activePlayback.value = ActivePlayback(
+                        channel = channel,
+                        overrideUrl = fallbackUrl,
+                        quality = settingsStore.current.jioDefaultQuality,
+                        catchupTitle = cleanProgram.title,
+                        catchupPosterUrl = cleanProgram.posterUrl.takeIf { it.isNotBlank() }
+                    )
+                } else {
+                    val reason = renderRes.exceptionOrNull()?.message.orEmpty()
+                    AppLogger.warn("Catchup", "Catch-up render failed for '${channel.name}': $reason")
+                    emitMessage("Could not start catch-up for this show. Please try again or watch Live.")
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                AppLogger.error("Catchup", "Catch-up launch failed", t)
+                emitMessage("Could not start catch-up: ${t.message ?: "unexpected error"}")
+            }
         }
     }
 
-    private suspend fun resolveJioCatchupProgram(channel: Channel, program: EpgProgram): EpgProgram {
-        val baseUrl = settingsStore.effectiveJioBaseUrl()
+    private suspend fun ensureJioSrno(channel: Channel, program: EpgProgram): EpgProgram? {
+        val existingSrno = CatchupLogic.normalizeSrno(program.srno)
+        if (existingSrno.isNotBlank()) return program.copy(srno = existingSrno)
+        // Check local SQLite cache first so already-prefetched srno is reused without network.
+        repository.findCachedJioProgram(channel.jioChannelId, program)?.let { cached ->
+            if (CatchupLogic.normalizeSrno(cached.srno).isNotBlank()) return cached
+        }
+        return resolveJioCatchupProgram(channel, program)
+    }
+
+    private suspend fun resolveJioCatchupProgram(channel: Channel, program: EpgProgram): EpgProgram? {
         val now = System.currentTimeMillis()
-        val dayMs = 86_400_000L
-        val guessOffset = (((program.startMs - now) / dayMs).toInt()).coerceIn(-7, 0)
-        val candidates = listOf(guessOffset, (guessOffset - 1).coerceAtLeast(-7), 0).distinct()
-        for (offset in candidates) {
-            val epg = jioApi.fetchChannelEpg(baseUrl, channel.jioChannelId, offset).getOrNull() ?: continue
-            val match = epg.firstOrNull { kotlin.math.abs(it.startMs - program.startMs) <= 5 * 60_000L }
-                ?: epg.firstOrNull {
-                    it.title.equals(program.title, ignoreCase = true) &&
-                        kotlin.math.abs(it.startMs - program.startMs) <= 30 * 60_000L
-                }
-            if (match != null && match.srno.isNotBlank()) {
-                return program.copy(
-                    srno = match.srno,
-                    startMs = match.startMs,
-                    endMs = match.endMs,
-                    posterUrl = program.posterUrl.ifBlank { match.posterUrl }
-                )
+        val maxBack = (if (channel.catchupDays > 0) channel.catchupDays else EpgCatchupPolicy.DEFAULT_MAX_CATCHUP_DAYS)
+            .coerceIn(1, EpgCatchupPolicy.DEFAULT_MAX_CATCHUP_DAYS)
+        val offsets = CatchupLogic.candidateDayOffsets(program.startMs, now, maxDaysBack = maxBack)
+        var fetchedAny = false
+        for (offset in offsets) {
+            val res = repository.fetchJioChannelSchedule(channel.jioChannelId, offset, refreshMaps = false)
+            val epg = res.getOrNull().orEmpty()
+            if (epg.isNotEmpty()) fetchedAny = true
+            val match = CatchupLogic.CatchupMatchPolicy.findBestMatch(epg, program)
+            if (match != null && CatchupLogic.normalizeSrno(match.srno).isNotBlank()) {
+                if (fetchedAny) repository.refreshNowPlaying()
+                return CatchupLogic.CatchupMatchPolicy.mergeTargetWithMatch(program, match)
             }
         }
-        return program
+        if (fetchedAny) repository.refreshNowPlaying()
+        return null
     }
 
     private fun startCatchupPlayback(channel: Channel, program: EpgProgram) {
-        val url = if (channel.isJioChannel) {
-            jioApi.buildCatchupUrl(settingsStore.effectiveJioBaseUrl(), channel.jioChannelId, program)
-        } else if (channel.catchupSource.isNotBlank()) {
-            channel.catchupSource
-                .replace("{Y}", "")
-                .replace("\${start}", (program.startMs / 1000).toString())
-                .replace("\${end}", (program.endMs / 1000).toString())
+        val url = if (channel.catchupSource.isNotBlank()) {
+            CatchupLogic.CatchupTemplate.expand(
+                template = channel.catchupSource,
+                startMs = program.startMs,
+                endMs = program.endMs,
+                tz = java.util.TimeZone.getDefault()
+            )
         } else {
             channel.streamUrl
         }
@@ -682,7 +755,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             overrideUrl = url,
             quality = settingsStore.current.jioDefaultQuality,
             catchupTitle = program.title,
-            catchupPosterUrl = program.posterUrl.takeIf { it.isNotBlank() }
+            catchupPosterUrl = program.posterUrl.takeIf { it.isNotBlank() },
+            overrideDrmLicenseUrl = null,
+            overrideDrmLicenseType = null
         )
     }
 
@@ -1069,14 +1144,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun loadScheduleFor(channel: Channel, dayOffset: Int): List<EpgProgram> {
-        if (channel.isJioChannel) {
-            val res = repository.fetchJioChannelSchedule(channel.jioChannelId, dayOffset)
-            if (res.isSuccess) return res.getOrDefault(emptyList())
-        }
         val now = System.currentTimeMillis()
-        val dayStart = now + dayOffset * 86_400_000L - 12 * 3_600_000L
-        val dayEnd = now + (dayOffset + 1) * 86_400_000L
-        return repository.getCachedScheduleFor(channel, dayStart, dayEnd)
+        val (dayStart, dayEnd) = CatchupLogic.istDayBounds(now, dayOffset)
+        val cached = repository.getCachedScheduleFor(channel, dayStart, dayEnd - 1L)
+        if (!channel.isJioChannel) return cached
+        val res = repository.fetchJioChannelSchedule(channel.jioChannelId, dayOffset)
+        val fresh = res.getOrDefault(emptyList())
+        return if (fresh.isNotEmpty()) fresh else cached
     }
 
     suspend fun exportBackupToUri(

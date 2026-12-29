@@ -223,7 +223,7 @@ object StreamFormatResolver {
         val lower = streamUrl.lowercase()
         return when {
             lower.contains(".m3u8") || lower.contains("/catchup/stream/") -> MIME_KEY_HLS
-            lower.contains(".mpd") || lower.contains("/live/mpd/") -> MIME_KEY_DASH
+            lower.contains(".mpd") || lower.contains("/render.mpd") || lower.contains("/live/mpd/") -> MIME_KEY_DASH
             lower.contains(".ism") -> MIME_KEY_SS
             !isCatchup && channelManifestType.equals("mpd", ignoreCase = true) -> MIME_KEY_DASH
             lower.contains("/live/") -> MIME_KEY_HLS
@@ -241,9 +241,23 @@ object StreamFormatResolver {
         return !lower.contains(".m3u8") && !lower.contains("/catchup/")
     }
 
+    /**
+     * Errors that cannot heal themselves by re-loading the exact same URL after a few seconds.
+     * HTTP 4xx (400/403/404) and malformed manifests caused endless 3.5s retry loops in logs.
+     * Transient network disconnects/timeouts still auto-reconnect, bounded by RetryBackoffPolicy.
+     */
+    private val NON_RETRYABLE_ERROR_CODES = setOf(
+        "ERROR_CODE_PARSING_MANIFEST_MALFORMED",
+        "ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED",
+        "ERROR_CODE_PARSING_CONTAINER_MALFORMED",
+        "ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED",
+        "ERROR_CODE_IO_BAD_HTTP_STATUS",
+        "ERROR_CODE_CONTENT_UNSUPPORTED_TYPE",
+        "ERROR_CODE_DRM_SCHEME_UNSUPPORTED"
+    )
+
     fun shouldAutoReconnect(errorCodeName: String, isCatchup: Boolean): Boolean {
-        if (errorCodeName == "ERROR_CODE_PARSING_MANIFEST_MALFORMED") return false
-        if (isCatchup && errorCodeName == "ERROR_CODE_IO_BAD_HTTP_STATUS") return false
+        if (errorCodeName in NON_RETRYABLE_ERROR_CODES) return false
         return true
     }
 

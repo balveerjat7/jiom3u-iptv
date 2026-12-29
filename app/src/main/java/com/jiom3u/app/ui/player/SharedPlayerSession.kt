@@ -40,14 +40,15 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
+import androidx.media3.exoplayer.drm.DefaultDrmSessionManagerProvider
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
-import androidx.media3.exoplayer.drm.HttpMediaDrmCallback
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaStyleNotificationHelper
 import com.jiom3u.app.MainActivity
 import com.jiom3u.app.model.AudioLanguageOptions
+import com.jiom3u.app.model.CatchupLogic
 import com.jiom3u.app.model.StreamFormatResolver
 import com.jiom3u.app.ui.ActivePlayback
 import kotlinx.coroutines.delay
@@ -303,8 +304,19 @@ fun rememberSharedPlayerState(
     val channel = playback.channel
     val streamUrl = playback.overrideUrl ?: channel.streamUrl
     val isCatchupStream = StreamFormatResolver.isCatchupStream(streamUrl, playback.catchupTitle != null)
-    val useChannelDrm = StreamFormatResolver.shouldAttachChannelDrm(streamUrl, channel.drmLicenseKey, isCatchupStream)
-    var retryToken by remember(channel.id, isCatchupStream) { mutableIntStateOf(0) }
+    // Per-playback DRM override (catch-up Widevine license URL from /catchup/render) or live channel DRM.
+    val overrideDrmUrl = playback.overrideDrmLicenseUrl?.trim().takeUnless { it.isNullOrEmpty() }
+    val channelDrmAllowed = StreamFormatResolver.shouldAttachChannelDrm(streamUrl, channel.drmLicenseKey, isCatchupStream)
+    val useDrm = overrideDrmUrl != null || channelDrmAllowed
+    val effectiveDrmLicenseUrl = overrideDrmUrl ?: channel.drmLicenseKey
+    val effectiveDrmLicenseType = if (overrideDrmUrl != null) {
+        playback.overrideDrmLicenseType.orEmpty().ifBlank { "widevine" }
+    } else {
+        channel.drmLicenseType
+    }
+    val isClearKeyDrm = useDrm && effectiveDrmLicenseType.contains("clearkey", ignoreCase = true)
+    var retryToken by remember { mutableIntStateOf(0) }
+    var autoRetryAttempts by remember { mutableIntStateOf(0) }
     val currentOnSwitchChannel by rememberUpdatedState(onSwitchChannel)
     val currentOnAudioOnlyChange by rememberUpdatedState(onAudioOnlyChange)
 
@@ -320,7 +332,7 @@ fun rememberSharedPlayerState(
     val effectiveUserAgent = channel.userAgent.ifBlank { customUserAgent }
         .ifBlank { "JioM3U-IPTV/1.15 (Android; Media3)" }
 
-    val state = remember(channel.id, isCatchupStream, useChannelDrm) {
+    val state = remember(channel.id, isCatchupStream, useDrm, effectiveDrmLicenseUrl, isClearKeyDrm) {
         val headers = HashMap<String, String>()
         if (channel.referer.isNotBlank()) headers["Referer"] = channel.referer
         val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
@@ -332,25 +344,23 @@ fun rememberSharedPlayerState(
             .build()
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-        if (useChannelDrm) {
-            val isClearKey = channel.drmLicenseType.contains("clearkey", ignoreCase = true)
-            val isWidevine = channel.drmLicenseType.contains("widevine", ignoreCase = true)
+        if (isClearKeyDrm) {
+            // ClearKey local key material stays on LocalMediaDrmCallback (keys are hex/JSON, not a URL).
             runCatching {
-                val drmManager = if (isClearKey) {
-                    val jsonBytes = buildClearKeyJsonShared(channel.drmLicenseKey).toByteArray(Charsets.UTF_8)
-                    DefaultDrmSessionManager.Builder()
-                        .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
-                        .build(LocalMediaDrmCallback(jsonBytes))
-                } else if (isWidevine) {
-                    val httpCallback = HttpMediaDrmCallback(channel.drmLicenseKey, dataSourceFactory)
-                    headers.forEach { (k, v) -> httpCallback.setKeyRequestProperty(k, v) }
-                    DefaultDrmSessionManager.Builder()
-                        .setUuidAndExoMediaDrmProvider(C.WIDEVINE_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
-                        .build(httpCallback)
-                } else null
-                if (drmManager != null) {
-                    mediaSourceFactory.setDrmSessionManagerProvider { drmManager }
+                val jsonBytes = buildClearKeyJsonShared(effectiveDrmLicenseUrl).toByteArray(Charsets.UTF_8)
+                val drmManager = DefaultDrmSessionManager.Builder()
+                    .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                    .build(LocalMediaDrmCallback(jsonBytes))
+                mediaSourceFactory.setDrmSessionManagerProvider { drmManager }
+            }
+        } else if (useDrm) {
+            // Widevine (live or catch-up override): DrmSessionManager is built per-MediaItem from
+            // MediaItem.DrmConfiguration, using our OkHttp data source for license POST requests.
+            runCatching {
+                val provider = DefaultDrmSessionManagerProvider().apply {
+                    setDrmHttpDataSourceFactory(dataSourceFactory)
                 }
+                mediaSourceFactory.setDrmSessionManagerProvider(provider)
             }
         }
 
@@ -468,6 +478,17 @@ fun rememberSharedPlayerState(
             StreamFormatResolver.MIME_KEY_DASH -> itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
             StreamFormatResolver.MIME_KEY_HLS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
             StreamFormatResolver.MIME_KEY_SS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_SS)
+        }
+        if (useDrm && !isClearKeyDrm && effectiveDrmLicenseUrl.isNotBlank()) {
+            val licenseHeaders = HashMap<String, String>()
+            if (channel.referer.isNotBlank()) licenseHeaders["Referer"] = channel.referer
+            val drmBuilder = MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
+                .setLicenseUri(effectiveDrmLicenseUrl)
+                .setForceDefaultLicenseUri(true)
+            if (licenseHeaders.isNotEmpty()) {
+                drmBuilder.setLicenseRequestHeaders(licenseHeaders)
+            }
+            itemBuilder.setDrmConfiguration(drmBuilder.build())
         }
         state.exoPlayer.setMediaItem(itemBuilder.build())
         state.exoPlayer.prepare()
@@ -640,12 +661,45 @@ fun rememberSharedPlayerState(
         }
     }
 
-    LaunchedEffect(state.errorText, autoReconnect, isCatchupStream) {
-        if (state.errorText != null && autoReconnect &&
-            StreamFormatResolver.shouldAutoReconnect(state.lastErrorCodeName.orEmpty(), isCatchupStream)
-        ) {
-            delay(3500)
-            if (state.errorText != null) retryToken++
+    LaunchedEffect(streamUrl) {
+        autoRetryAttempts = 0
+    }
+
+    // Only reset retry budget after 20s of stable, error-free playback (avoids infinite
+    // error -> brief ready -> error loops while still recovering cleanly after real playback).
+    LaunchedEffect(state, streamUrl, state.errorText == null) {
+        if (state.errorText == null) {
+            delay(20_000L)
+            autoRetryAttempts = 0
+        }
+    }
+
+    LaunchedEffect(state.errorText, autoReconnect, isCatchupStream, streamUrl) {
+        val err = state.errorText
+        val code = state.lastErrorCodeName.orEmpty()
+        if (err != null) {
+            val maxRetries = CatchupLogic.RetryBackoffPolicy.MAX_AUTO_RETRIES
+            if (CatchupLogic.RetryBackoffPolicy.shouldRetry(autoReconnect, code, isCatchupStream, autoRetryAttempts)) {
+                val nextAttempt = autoRetryAttempts + 1
+                val waitMs = CatchupLogic.RetryBackoffPolicy.delayMsForAttempt(nextAttempt)
+                com.jiom3u.app.data.AppLogger.info(
+                    "Player",
+                    "Auto-retry $nextAttempt/$maxRetries in ${waitMs / 1000}s for '${channel.name}'"
+                )
+                delay(waitMs)
+                if (state.errorText != null) {
+                    autoRetryAttempts = nextAttempt
+                    retryToken++
+                }
+            } else if (autoReconnect && autoRetryAttempts >= maxRetries) {
+                if (autoRetryAttempts == maxRetries) {
+                    autoRetryAttempts = maxRetries + 1
+                    com.jiom3u.app.data.AppLogger.warn(
+                        "Player",
+                        "Auto-retry limit reached for '${channel.name}'; waiting for manual Retry"
+                    )
+                }
+            }
         }
     }
 
