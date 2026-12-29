@@ -54,9 +54,9 @@
 
 ## Features
 
-### "Kya Dekhein" (Discover)
-- **One-tap decision:** a ranked hero pick ("Abhi Dekho"), plus quick **Purana episode**, **Surprise**, and **Aur dikhao** actions — no scrolling through hundreds of channels.
-- **Mood chips:** `Aapke liye`, `Favorites`, `Movies`, `Serials`, `Sports`, `News`, `Kids`, `Purana Catch-up` filter every row at once.
+### Discover
+- **One-tap decision:** a ranked hero pick ("Watch Now"), plus quick **Past episode**, **Surprise**, and **More picks** actions — no scrolling through hundreds of channels.
+- **Mood chips:** `For You`, `Favorites`, `Movies`, `Serials`, `Sports`, `News`, `Kids`, `Catch-up` filter every row at once.
 - **Smart local ranking:** Favorites, recently watched channels/categories/languages, HD, posters, and time remaining are scored on-device; duplicate titles are collapsed. No extra network calls, no analytics.
 - **Episode-wise catch-up:** past programs on catch-up-capable channels are grouped by show (episode-number suffixes normalized) into one card per serial with date, time, and channel — tapping plays through the existing catch-up pipeline.
 

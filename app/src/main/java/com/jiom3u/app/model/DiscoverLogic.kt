@@ -3,20 +3,20 @@ package com.jiom3u.app.model
 import java.util.Locale
 
 /**
- * Pure Kotlin ranking/grouping helpers for the "Kya Dekhein" (Discover) screen.
+ * Pure Kotlin ranking/grouping helpers for the Discover screen.
  * No Android framework classes so ranking can be verified by JVM unit tests.
  * All inputs come from data the app already holds in memory (EPG maps + channel list).
  */
 object DiscoverLogic {
     enum class Mood(val label: String) {
-        FOR_YOU("Aapke liye"),
+        FOR_YOU("For You"),
         FAVORITES("Favorites"),
         MOVIES("Movies"),
         SERIALS("Serials"),
         SPORTS("Sports"),
         NEWS("News"),
         KIDS("Kids"),
-        CATCHUP("Purana Catch-up")
+        CATCHUP("Catch-up")
     }
 
     data class Pick(
@@ -98,18 +98,18 @@ object DiscoverLogic {
         nowMs: Long
     ): Pair<Int, String> {
         var score = 0
-        var reason = "Abhi LIVE"
+        var reason = "Live now"
         if (channel.isFavorite) {
             score += 50
-            reason = "Aapke favorite channel par hai"
+            reason = "On your favorite channel"
         }
         if (recentChannelIds.contains(channel.id)) {
             score += 30
-            if (reason == "Abhi LIVE") reason = "Aapne yahi dekha tha"
+            if (reason == "Live now") reason = "You watched this channel"
         }
         val affinity = recentAffinity(channel, recentGroups, recentLanguages)
         score += affinity
-        if (affinity > 0 && reason == "Abhi LIVE") reason = "Aapki pasand jaisa"
+        if (affinity > 0 && reason == "Live now") reason = "Matches your taste"
         if (channel.isHd) score += 8
         if (program.posterUrl.isNotBlank()) score += 8
         val remaining = program.endMs - nowMs
@@ -198,7 +198,7 @@ object DiscoverLogic {
             val titleKey = showKey(prog.title)
             if (!seen.add(titleKey)) continue
             val (score, reason) = scoreFor(ch, prog, recentIds, recentGroups, recentLanguages, nowMs)
-            picks.add(Pick(ch, prog, score, "Jaldi shuru • $reason"))
+            picks.add(Pick(ch, prog, score, "Starting soon • $reason"))
         }
         return picks
             .sortedWith(compareByDescending<Pick> { it.score }.thenBy { it.program.startMs })

@@ -180,7 +180,7 @@ private fun PickCard(
             }
         }
         Text(
-            "${minutesLeft(pick.program, nowMs)} min baki • ${pick.reason}",
+            "${minutesLeft(pick.program, nowMs)} min left • ${pick.reason}",
             color = TextMuted,
             fontSize = 9.5.sp,
             maxLines = 1,
@@ -199,7 +199,7 @@ private fun PickRow(
     onShowMore: (() -> Unit)? = null
 ) {
     if (picks.isEmpty()) return
-    SectionHeader(title, subtitle, "Aur dikhao", onShowMore)
+    SectionHeader(title, subtitle, "See more", onShowMore)
     LazyRow(
         contentPadding = PaddingValues(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -307,14 +307,14 @@ private fun EpisodeDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Band karo", color = AccentCyan) }
+            TextButton(onClick = onDismiss) { Text("Close", color = AccentCyan) }
         },
         containerColor = BgCard
     )
 }
 
 /**
- * "Kya Dekhein" — curated discovery screen built entirely from EPG + favorites +
+ * Discover — curated screen built entirely from EPG + favorites +
  * watch history already cached on the device. No extra network calls, no changes
  * to the player, DRM, catch-up resolution or channel database.
  */
@@ -397,8 +397,8 @@ fun DiscoverScreen(
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Column {
-                        Text("Kya Dekhein", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        Text("Aapke liye chune hue live aur purane shows", color = TextMuted, fontSize = 11.sp)
+                        Text("Discover", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text("Hand-picked live and past shows for you", color = TextMuted, fontSize = 11.sp)
                     }
                 }
             }
@@ -429,7 +429,7 @@ fun DiscoverScreen(
                 val heroChannel = heroEpisode?.channel ?: heroPick?.channel
                 val heroSubtitle = heroEpisode?.program?.let { episodeTimeFormat.format(Date(it.startMs)) }
                     ?: heroPick?.program?.let { timeRange(it) }
-                val heroReason = heroEpisode?.let { "Purana episode • ${it.channel.name}" }
+                val heroReason = heroEpisode?.let { "Past episode • ${it.channel.name}" }
                     ?: heroPick?.reason.orEmpty()
                 val heroPoster = heroEpisode?.program?.posterUrl ?: heroPick?.program?.posterUrl.orEmpty()
                 val hasHero = heroChannel != null && heroTitle != null
@@ -462,7 +462,7 @@ fun DiscoverScreen(
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Text(
-                                        if (heroEpisode != null) "CATCH-UP" else "ABHI DEKHO",
+                                        if (heroEpisode != null) "CATCH-UP" else "WATCH NOW",
                                         color = if (heroEpisode != null) AccentAmber else AccentLive,
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold
@@ -497,13 +497,13 @@ fun DiscoverScreen(
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, tint = BgDeep, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Chalao", color = BgDeep, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("Play", color = BgDeep, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
                     } else {
                         Text(
-                            "Abhi koi program data nahi mila. Guide ya Sources tab me EPG refresh karein.",
+                            "No program data available yet. Refresh the EPG in Guide or Sources.",
                             color = TextSecondary,
                             fontSize = 12.sp
                         )
@@ -513,7 +513,7 @@ fun DiscoverScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         QuickButton(
                             icon = Icons.Default.History,
-                            label = "Purana episode",
+                            label = "Past episode",
                             modifier = Modifier.weight(1f)
                         ) {
                             val first = shows.firstOrNull()
@@ -532,13 +532,13 @@ fun DiscoverScreen(
                         }
                         QuickButton(
                             icon = Icons.Default.AutoAwesome,
-                            label = if (expanded) "Kam dikhao" else "Aur dikhao",
+                            label = if (expanded) "Show less" else "More picks",
                             modifier = Modifier.weight(1f)
                         ) { expanded = !expanded }
                     }
                     if (catchupHint) {
                         Text(
-                            "Abhi purane episodes ka data nahi mila (EPG refresh hone do).",
+                            "No catch-up data available yet (wait for the EPG to refresh).",
                             color = AccentAmber,
                             fontSize = 10.5.sp,
                             modifier = Modifier.padding(top = 6.dp)
@@ -568,7 +568,7 @@ fun DiscoverScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(pick.program.title, color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${pick.channel.name} • ${minutesLeft(pick.program, nowMs)} min baki", color = TextMuted, fontSize = 10.5.sp)
+                            Text("${pick.channel.name} • ${minutesLeft(pick.program, nowMs)} min left", color = TextMuted, fontSize = 10.5.sp)
                         }
                         Icon(Icons.Default.PlayArrow, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(18.dp))
                     }
@@ -578,8 +578,8 @@ fun DiscoverScreen(
 
             item {
                 PickRow(
-                    title = "Aapke Favorite par abhi",
-                    subtitle = "Sirf aapke pasand ke channels",
+                    title = "On Your Favorites Now",
+                    subtitle = "Only channels you marked as favorite",
                     picks = favoritesNow,
                     nowMs = nowMs,
                     onPlayLive = onPlayLive,
@@ -588,8 +588,8 @@ fun DiscoverScreen(
             }
             item {
                 PickRow(
-                    title = "Aapne dekha, usi tarah",
-                    subtitle = "Recent dekhe hue channels aur category se",
+                    title = "Similar to What You Watched",
+                    subtitle = "Based on recently watched channels and categories",
                     picks = affinityNow,
                     nowMs = nowMs,
                     onPlayLive = onPlayLive
@@ -597,8 +597,8 @@ fun DiscoverScreen(
             }
             item {
                 PickRow(
-                    title = mood.name.lowercase().replaceFirstChar { it.uppercase() } + " • abhi dekhne layak",
-                    subtitle = "HD, poster aur aapki pasand ke hisaab se",
+                    title = "Worth Watching Now • " + mood.label,
+                    subtitle = "Ranked by HD, posters and your preferences",
                     picks = topLive.take(if (expanded) 12 else 8),
                     nowMs = nowMs,
                     onPlayLive = onPlayLive,
@@ -607,8 +607,8 @@ fun DiscoverScreen(
             }
             item {
                 PickRow(
-                    title = "30 min me kya aayega",
-                    subtitle = "Abhi bore ho to agla program dekho",
+                    title = "Coming Up in 30 Minutes",
+                    subtitle = "A quick peek at what starts next",
                     picks = upcoming,
                     nowMs = nowMs,
                     onPlayLive = onPlayLive
@@ -618,8 +618,8 @@ fun DiscoverScreen(
             if (shows.isNotEmpty()) {
                 item {
                     SectionHeader(
-                        "Serial / Show ke purane episodes",
-                        "Ek hi jagah • ${shows.size} shows • episode dabao aur chalao"
+                        "Past Episodes by Show",
+                        "All in one place • ${shows.size} shows • tap an episode to play"
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 14.dp),
