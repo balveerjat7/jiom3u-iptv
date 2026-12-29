@@ -930,7 +930,7 @@ fun SettingsScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("JioM3U IPTV v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE}", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text("Bundled JioTV Go v3.22.0 • Media3 ExoPlayer • M3U/Xtream/XMLTV", color = TextMuted, fontSize = 11.sp)
+                Text("Bundled JioTV Go (latest release) • Media3 ExoPlayer • M3U/Xtream/XMLTV", color = TextMuted, fontSize = 11.sp)
             }
         }
     }

@@ -993,7 +993,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleFavorite(channel: Channel) {
-        viewModelScope.launch { repository.toggleFavorite(channel) }
+        val nextFavorite = !channel.isFavorite
+        // Update both the shared channel list and the active playback snapshot right away,
+        // so the heart turns red instantly in the player and Home Live (no DB reload wait).
+        repository.updateFavoriteInMemory(channel.id, nextFavorite)
+        val active = _activePlayback.value
+        if (active != null && active.channel.id == channel.id) {
+            _activePlayback.value = active.copy(channel = active.channel.copy(isFavorite = nextFavorite))
+        }
+        viewModelScope.launch { repository.toggleFavorite(channel, desiredFavorite = nextFavorite) }
     }
 
     fun saveChannelEdit(channel: Channel, name: String, group: String, hidden: Boolean, isProtected: Boolean = channel.isProtected) {

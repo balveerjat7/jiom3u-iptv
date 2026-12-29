@@ -319,10 +319,13 @@ fun rememberSharedPlayerState(
     var autoRetryAttempts by remember { mutableIntStateOf(0) }
     val currentOnSwitchChannel by rememberUpdatedState(onSwitchChannel)
     val currentOnAudioOnlyChange by rememberUpdatedState(onAudioOnlyChange)
+    // Keep player listener diagnostics in sync when an ExoPlayer instance is reused across channels.
+    val currentListenerChannelName by rememberUpdatedState(channel.name)
+    val currentListenerIsCatchup by rememberUpdatedState(isCatchupStream)
 
     val okHttpClient = remember {
         OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -332,7 +335,18 @@ fun rememberSharedPlayerState(
     val effectiveUserAgent = channel.userAgent.ifBlank { customUserAgent }
         .ifBlank { "JioM3U-IPTV/1.15 (Android; Media3)" }
 
-    val state = remember(channel.id, isCatchupStream, useDrm, effectiveDrmLicenseUrl, isClearKeyDrm) {
+    // Reuse the same ExoPlayer/MediaSession when switching between channels with the same
+    // network + DRM configuration, avoiding full player/session teardown on every tap.
+    // Lower start buffer thresholds so a switched channel begins playing sooner.
+    val state = remember(
+        isCatchupStream,
+        useDrm,
+        effectiveDrmLicenseUrl,
+        effectiveDrmLicenseType,
+        isClearKeyDrm,
+        effectiveUserAgent,
+        channel.referer
+    ) {
         val headers = HashMap<String, String>()
         if (channel.referer.isNotBlank()) headers["Referer"] = channel.referer
         val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
@@ -340,7 +354,7 @@ fun rememberSharedPlayerState(
             .setDefaultRequestProperties(headers)
 
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 60_000, 1_500, 3_000)
+            .setBufferDurationsMs(10_000, 45_000, 750, 1_500)
             .build()
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
@@ -447,7 +461,7 @@ fun rememberSharedPlayerState(
 
         // Unique ID prevents IllegalStateException while Compose swaps players between channels
         MediaSession.Builder(context, forwardingPlayer)
-            .setId("jiom3u_${channel.id}_${System.nanoTime()}")
+            .setId("jiom3u_${System.nanoTime()}")
             .setSessionActivity(openAppIntent)
             .build()
     }
@@ -638,13 +652,13 @@ fun rememberSharedPlayerState(
                 val msg = error.message ?: "Playback error (${error.errorCodeName})"
                 com.jiom3u.app.data.AppLogger.error(
                     "Player",
-                    "Ch='${channel.name}' code=${error.errorCodeName} catchup=$isCatchupStream msg=$msg"
+                    "Ch='${currentListenerChannelName}' code=${error.errorCodeName} catchup=$currentListenerIsCatchup msg=$msg"
                 )
                 state.lastErrorCodeName = error.errorCodeName
                 state.errorText = StreamFormatResolver.friendlyPlaybackError(
                     errorCodeName = error.errorCodeName,
                     rawMessage = msg,
-                    isCatchup = isCatchupStream
+                    isCatchup = currentListenerIsCatchup
                 )
                 state.isBuffering = false
             }

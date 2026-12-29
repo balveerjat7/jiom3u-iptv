@@ -115,6 +115,9 @@ fun PlayerScreen(
     var showControls by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var showChannelDrawer by remember { mutableStateOf(false) }
+    // Owned by the player screen so the user's category choice survives drawer dismissal
+    // and channel switches (never auto-jumps to the selected channel's group).
+    var drawerCategory by remember { mutableStateOf("All") }
     var showResolutionMenu by remember { mutableStateOf(false) }
     var showAudioMenu by remember { mutableStateOf(false) }
     var aspectRatio by remember { mutableStateOf(defaultAspectRatio) }
@@ -536,6 +539,8 @@ fun PlayerScreen(
             CategoryChannelSwitcherDrawer(
                 channels = drawerChannels.ifEmpty { channels },
                 currentChannel = channel,
+                selectedCategory = drawerCategory,
+                onSelectCategory = { drawerCategory = it },
                 selectedLanguage = selectedLanguage,
                 onSelectLanguage = onSelectLanguage,
                 timeFmt = timeFmt,

@@ -760,9 +760,18 @@ class PlaylistRepository(
             com.jiom3u.app.model.CatchupLogic.CatchupMatchPolicy.mergeTargetWithMatch(target, match)
         }
 
-    suspend fun toggleFavorite(channel: Channel) = withContext(Dispatchers.IO) {
+    /** Reflect a favorite change immediately in the channel flow, before SQLite finishes. */
+    fun updateFavoriteInMemory(channelId: String, isFavorite: Boolean) {
+        val current = _channels.value
+        val updated = com.jiom3u.app.model.ChannelState.withFavorite(current, channelId, isFavorite)
+        if (updated !== current) _channels.value = updated
+    }
+
+    suspend fun toggleFavorite(channel: Channel, desiredFavorite: Boolean? = null) = withContext(Dispatchers.IO) {
         val edit = db.getEdit(channel.id)
-        db.saveEdit(edit.copy(isFavorite = !edit.isFavorite))
+        val nextFavorite = desiredFavorite ?: !edit.isFavorite
+        updateFavoriteInMemory(channel.id, nextFavorite)
+        db.saveEdit(edit.copy(isFavorite = nextFavorite))
         refreshFlows()
     }
 

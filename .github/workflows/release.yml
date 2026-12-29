@@ -99,13 +99,8 @@ jobs:
       - name: Run unit tests
         run: gradle testReleaseUnitTest --no-daemon
 
-      - name: Download JioTV Go v3.22.0 binaries
-        run: |
-          J=app/src/main/jniLibs
-          mkdir -p "$J/arm64-v8a" "$J/armeabi-v7a"
-          gh release download v3.22.0 -R jiotv-go/jiotv_go -p jiotv_go-android-arm64 -O "$J/arm64-v8a/libjiotv_go.so"
-          gh release download v3.22.0 -R jiotv-go/jiotv_go -p jiotv_go-android5-armv7 -O "$J/armeabi-v7a/libjiotv_go.so"
-          chmod +x "$J/arm64-v8a/libjiotv_go.so" "$J/armeabi-v7a/libjiotv_go.so"
+      - name: Download latest JioTV Go binaries
+        run: bash .github/scripts/download-jiotv-go.sh
 
       - name: Configure release signing
         env:
