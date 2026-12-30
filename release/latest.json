@@ -1,18 +1,18 @@
 {
-  "versionName": "1.27.0",
-  "versionCode": 37,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.27.0/JioM3U-IPTV-v1.27.0.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.27.0",
-  "sizeBytes": 18546854,
-  "notes": "v1.27.0",
+  "versionName": "1.28.0",
+  "versionCode": 38,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.28.0/JioM3U-IPTV-v1.28.0.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.28.0",
+  "sizeBytes": 18591810,
+  "notes": "v1.28.0: Smart Discover with self-cleaning local Watch Habits, swipeable hero carousel, quick search/HD/catch-up filters, reminders, Continue Watching, Sports & Movies rows, and OOM-safe posters",
   "abiApks": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.27.0/JioM3U-IPTV-v1.27.0-arm64-v8a.apk",
-      "sizeBytes": 11257761
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.28.0/JioM3U-IPTV-v1.28.0-arm64-v8a.apk",
+      "sizeBytes": 11302717
     },
     "armeabi-v7a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.27.0/JioM3U-IPTV-v1.27.0-armeabi-v7a.apk",
-      "sizeBytes": 11576473
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.28.0/JioM3U-IPTV-v1.28.0-armeabi-v7a.apk",
+      "sizeBytes": 11621429
     }
   }
 }
