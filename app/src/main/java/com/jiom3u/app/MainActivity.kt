@@ -224,14 +224,13 @@ class MainActivity : ComponentActivity() {
                 val inPip by isInPipModeState
 
                 val snackbarHostState = remember { SnackbarHostState() }
-                // Live TV remains tab 0; Discover is the default landing tab so
-                // users see hand-picked live + catch-up without hunting through 800 channels.
+                // Live TV is the default landing tab on app open.
                 val tabLive = 0
                 val tabDiscover = 1
                 val tabGuide = 2
                 val tabSources = 3
                 val tabSettings = 4
-                var selectedTab by remember { mutableIntStateOf(tabDiscover) }
+                var selectedTab by remember { mutableIntStateOf(tabLive) }
                 var showJioLogin by remember { mutableStateOf(false) }
                 var editingChannel by remember { mutableStateOf<Channel?>(null) }
                 var pendingProtectedChannel by remember { mutableStateOf<Channel?>(null) }
