@@ -114,21 +114,4 @@ object DataUsagePolicy {
         }
     }
 
-    /**
-     * Resolves the effective JioTV Go quality for a requested quality when the
-     * "Max video quality" ([AppSettings.preferMaxVideoQuality]) setting is on.
-     * Max quality always uses the adaptive stream (AUTO) so the player can pick
-     * the highest bitrate the stream offers; a data-saver height cap still
-     * applies through the player's maxVideoHeight constraints.
-     */
-    fun resolveJioQualityForMax(
-        preferred: JioTvQuality,
-        preferMaxVideoQuality: Boolean,
-        networkKind: NetworkKind,
-        mobileDataMaxHeight: Int,
-        hdOnlyOnWifi: Boolean
-    ): JioTvQuality {
-        if (preferMaxVideoQuality) return JioTvQuality.AUTO
-        return computeEffectiveJioQuality(preferred, networkKind, mobileDataMaxHeight, hdOnlyOnWifi)
-    }
 }

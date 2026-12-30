@@ -307,7 +307,6 @@ fun rememberSharedPlayerState(
     programTitle: String? = null,
     audioOnly: Boolean = false,
     maxVideoHeight: Int = Int.MAX_VALUE,
-    preferMaxVideoQuality: Boolean = false,
     dataLimitLabel: String? = null,
     defaultAudioLanguage: String = "auto",
     onAudioOnlyChange: (Boolean) -> Unit = {},
@@ -350,10 +349,12 @@ fun rememberSharedPlayerState(
     // Reuse the same ExoPlayer/MediaSession when switching between channels with the same
     // network + DRM configuration, avoiding full player/session teardown on every tap.
     // Lower start buffer thresholds so a switched channel begins playing sooner.
-    val preferHighest = remember(playback.quality, maxVideoHeight, preferMaxVideoQuality) {
-        preferMaxVideoQuality ||
-            (playback.quality == com.jiom3u.app.model.JioTvQuality.HIGH &&
-                (maxVideoHeight == Int.MAX_VALUE || maxVideoHeight <= 0))
+    val preferHighest = remember(playback.preferMaxQuality, playback.quality, maxVideoHeight) {
+        // Prefer the highest bitrate when the playback asked for max (High
+        // setting) or the playback is explicitly marked preferMax. A
+        // data-saver cap (maxVideoHeight set) always wins over this.
+        (playback.preferMaxQuality || playback.quality == com.jiom3u.app.model.JioTvQuality.HIGH) &&
+            (maxVideoHeight == Int.MAX_VALUE || maxVideoHeight <= 0)
     }
 
     val state = remember(

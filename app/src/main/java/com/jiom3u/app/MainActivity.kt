@@ -271,7 +271,6 @@ class MainActivity : ComponentActivity() {
                         programTitle = activeProgramTitle,
                         audioOnly = audioOnlyMode,
                         maxVideoHeight = effectiveMaxHeight,
-                        preferMaxVideoQuality = settings.preferMaxVideoQuality,
                         dataLimitLabel = dataLimitLabel,
                         defaultAudioLanguage = settings.defaultAudioLanguage,
                         onAudioOnlyChange = { enabled -> viewModel.setAudioOnlyMode(enabled) },

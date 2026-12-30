@@ -545,12 +545,6 @@ fun SettingsScreen(
                         )
                     }
                 }
-                SwitchRow(
-                    title = "Max video quality",
-                    subtitle = "JioTV Go: use the adaptive stream so the highest available bitrate is picked",
-                    checked = settings.preferMaxVideoQuality,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(preferMaxVideoQuality = v) } }
-                )
             }
         }
 
