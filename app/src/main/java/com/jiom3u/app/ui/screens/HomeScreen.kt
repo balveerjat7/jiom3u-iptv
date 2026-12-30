@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -112,6 +115,11 @@ fun HomeScreen(
     onPlayChannel: (Channel) -> Unit,
     onToggleFavorite: (Channel) -> Unit,
     onEditChannel: (Channel) -> Unit,
+    hiddenChannels: List<Channel> = emptyList(),
+    onHideChannel: (Channel) -> Unit = {},
+    onUnhideChannel: (Channel) -> Unit = {},
+    onUnhideAllChannels: () -> Unit = {},
+    onHideLanguage: (String) -> Unit = {},
     onOpenJioLogin: () -> Unit,
     onLoadFreeChannels: () -> Unit = {},
     onOpenPlaylists: () -> Unit,
@@ -122,6 +130,8 @@ fun HomeScreen(
     var bannerDismissed by remember { mutableStateOf(false) }
     var categoryMenuOpen by remember { mutableStateOf(false) }
     var languageMenuOpen by remember { mutableStateOf(false) }
+    var showHiddenDialog by remember { mutableStateOf(false) }
+    var confirmHideLanguage by remember { mutableStateOf<String?>(null) }
     val showSourceBadge = remember(playlists) { playlists.count { it.enabled } > 1 }
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
 
@@ -387,6 +397,73 @@ fun HomeScreen(
             }
         }
 
+        // Compact quick-manage bar: shown only when channels are hidden or a specific language filter is active
+        val canHideLanguage = selectedLanguage != "All" && channels.any {
+            it.language.equals(selectedLanguage, ignoreCase = true)
+        }
+        if (hiddenChannels.isNotEmpty() || canHideLanguage) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (hiddenChannels.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BgCard)
+                            .border(1.dp, AccentAmber.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .clickable { showHiddenDialog = true }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.VisibilityOff,
+                            contentDescription = null,
+                            tint = AccentAmber,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            "Hidden (${hiddenChannels.size})",
+                            color = AccentAmber,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (canHideLanguage) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BgElevated)
+                            .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                            .clickable { confirmHideLanguage = selectedLanguage }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.VisibilityOff,
+                            contentDescription = null,
+                            tint = TextSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            "Hide $selectedLanguage",
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
         // Optional JioTV banner (free live TV already works without any login)
         val hasJioChannelsLoaded = channels.any { it.isJioChannel }
         val hasFreeChannelsLoaded = channels.any { !it.isJioChannel }
@@ -523,7 +600,8 @@ fun HomeScreen(
                         isPlaying = ch.id == activeChannelId,
                         timeFmt = timeFmt,
                         onClick = { onPlayChannel(ch) },
-                        onLongClick = { onEditChannel(ch) }
+                        onLongClick = { onEditChannel(ch) },
+                        onHideChannel = { onHideChannel(ch) }
                     )
                 }
             }
@@ -550,11 +628,56 @@ fun HomeScreen(
                         timeFmt = timeFmt,
                         onClick = { onPlayChannel(ch) },
                         onLongClick = { onEditChannel(ch) },
-                        onToggleFavorite = { onToggleFavorite(ch) }
+                        onToggleFavorite = { onToggleFavorite(ch) },
+                        onHideChannel = { onHideChannel(ch) }
                     )
                 }
             }
         }
+    }
+
+    if (showHiddenDialog) {
+        HiddenChannelsDialog(
+            hiddenChannels = hiddenChannels,
+            activeChannelId = activeChannelId,
+            onPreviewChannel = onPlayChannel,
+            onUnhideChannel = onUnhideChannel,
+            onUnhideAll = onUnhideAllChannels,
+            onDismiss = { showHiddenDialog = false }
+        )
+    }
+
+    confirmHideLanguage?.let { lang ->
+        val count = channels.count { it.language.equals(lang, ignoreCase = true) }
+        AlertDialog(
+            onDismissRequest = { confirmHideLanguage = null },
+            containerColor = BgCard,
+            title = {
+                Text("Hide all $lang channels?", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text(
+                    "This will hide $count $lang channel${if (count == 1) "" else "s"} from Live TV. You can preview or restore them anytime from Hidden Channels.",
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmHideLanguage = null
+                        onHideLanguage(lang)
+                    }
+                ) {
+                    Text("Hide All", color = AccentAmber, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmHideLanguage = null }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
     }
 }
 
@@ -566,7 +689,8 @@ private fun ChannelGridCard(
     isPlaying: Boolean,
     timeFmt: SimpleDateFormat,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    onHideChannel: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -606,12 +730,22 @@ private fun ChannelGridCard(
                 }
                 else -> Spacer(Modifier.width(1.dp))
             }
-            if (channel.isFavorite) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (channel.isFavorite) {
+                    Icon(
+                        Icons.Default.Favorite,
+                        contentDescription = null,
+                        tint = AccentLive,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
                 Icon(
-                    Icons.Default.Favorite,
-                    contentDescription = null,
-                    tint = AccentLive,
-                    modifier = Modifier.size(13.dp)
+                    Icons.Default.VisibilityOff,
+                    contentDescription = "Hide ${channel.name}",
+                    tint = TextMuted.copy(alpha = 0.8f),
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clickable { onHideChannel() }
                 )
             }
         }
@@ -682,7 +816,8 @@ private fun ChannelListRow(
     timeFmt: SimpleDateFormat,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onToggleFavorite: () -> Unit
+    onToggleFavorite: () -> Unit,
+    onHideChannel: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -732,7 +867,15 @@ private fun ChannelListRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onHideChannel, modifier = Modifier.size(30.dp)) {
+                Icon(
+                    Icons.Default.VisibilityOff,
+                    contentDescription = "Hide ${channel.name}",
+                    tint = TextMuted,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(30.dp)) {
                 Icon(
                     if (channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     contentDescription = "Favorite",

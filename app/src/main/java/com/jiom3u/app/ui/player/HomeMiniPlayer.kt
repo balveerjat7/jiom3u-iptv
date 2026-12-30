@@ -70,6 +70,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.jiom3u.app.model.EpgProgram
 import com.jiom3u.app.ui.ActivePlayback
+import com.jiom3u.app.ui.theme.AccentAmber
 import com.jiom3u.app.ui.theme.AccentCyan
 import com.jiom3u.app.ui.theme.AccentLive
 import com.jiom3u.app.ui.theme.BgCard
@@ -90,6 +91,7 @@ fun HomeMiniPlayer(
     onClose: () -> Unit,
     onSwipeChannel: (Int) -> Unit,
     onEnterPip: () -> Unit = {},
+    onUnhideChannel: (com.jiom3u.app.model.Channel) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showControls by remember { mutableStateOf(true) }
@@ -253,6 +255,21 @@ fun HomeMiniPlayer(
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                         ) {
                             Text("SAVER", color = AccentCyan, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (playback.channel.isHidden) {
+                        Spacer(Modifier.width(4.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(AccentAmber.copy(alpha = 0.22f))
+                                .border(0.7.dp, AccentAmber, RoundedCornerShape(4.dp))
+                                .clickable { onUnhideChannel(playback.channel) }
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text("HIDDEN • UNHIDE", color = AccentAmber, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     Spacer(Modifier.width(6.dp))

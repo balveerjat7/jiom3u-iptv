@@ -86,6 +86,7 @@ import com.jiom3u.app.model.Channel
 import com.jiom3u.app.model.EpgProgram
 import com.jiom3u.app.model.JioTvQuality
 import com.jiom3u.app.ui.ActivePlayback
+import com.jiom3u.app.ui.theme.AccentAmber
 import com.jiom3u.app.ui.theme.AccentCyan
 import com.jiom3u.app.ui.theme.AccentIndigo
 import com.jiom3u.app.ui.theme.AccentLive
@@ -343,7 +344,8 @@ internal fun PlayerControlsOverlay(
     onSetShowResolutionMenu: (Boolean) -> Unit,
     onSwitchQuality: (JioTvQuality) -> Unit,
     onCycleAspectRatio: () -> Unit,
-    onEnterPip: () -> Unit
+    onEnterPip: () -> Unit,
+    onUnhideChannel: (Channel) -> Unit = {}
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -443,6 +445,23 @@ internal fun PlayerControlsOverlay(
                                     Text(
                                         playerState.activeDataLimitLabel!!,
                                         color = AccentCyan,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            if (channel.isHidden) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(AccentAmber.copy(alpha = 0.24f))
+                                        .border(0.8.dp, AccentAmber, RoundedCornerShape(4.dp))
+                                        .clickable { onUnhideChannel(channel) }
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        "HIDDEN • UNHIDE",
+                                        color = AccentAmber,
                                         fontSize = 8.5.sp,
                                         fontWeight = FontWeight.Bold
                                     )

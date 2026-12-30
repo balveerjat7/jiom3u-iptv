@@ -40,8 +40,12 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -225,6 +229,7 @@ class MainActivity : ComponentActivity() {
                 val inPip by isInPipModeState
 
                 val snackbarHostState = remember { SnackbarHostState() }
+                val uiScope = rememberCoroutineScope()
                 // Live TV is the default landing tab on app open.
                 val tabLive = 0
                 val tabDiscover = 1
@@ -337,7 +342,8 @@ class MainActivity : ComponentActivity() {
                                 onExpand = { viewModel.enterFullscreen() },
                                 onClose = { viewModel.closePlayer() },
                                 onSwipeChannel = { delta -> viewModel.playAdjacentChannel(delta) },
-                                onEnterPip = { enterPlayerPip() }
+                                onEnterPip = { enterPlayerPip() },
+                                onUnhideChannel = { ch -> viewModel.unhideChannel(ch) }
                             )
                         }
                     } else null
@@ -414,6 +420,7 @@ class MainActivity : ComponentActivity() {
                             onSwipeChannel = { delta -> viewModel.playAdjacentChannel(delta, respectDrawerCategory = true) },
                             onSwitchQuality = { viewModel.switchQuality(it) },
                             onToggleFavorite = { viewModel.toggleFavorite(it) },
+                            onUnhideChannel = { viewModel.unhideChannel(it) },
                             onEnterPip = { enterPlayerPip() }
                         )
                     }
@@ -504,6 +511,24 @@ class MainActivity : ComponentActivity() {
                                     onPlayChannel = { openChannelWithGuard(it) },
                                     onToggleFavorite = { viewModel.toggleFavorite(it) },
                                     onEditChannel = { editingChannel = it },
+                                    hiddenChannels = hiddenChannels,
+                                    onHideChannel = { ch ->
+                                        viewModel.hideChannel(ch)
+                                        uiScope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            val result = snackbarHostState.showSnackbar(
+                                                message = "Hidden ${ch.name}",
+                                                actionLabel = "Undo",
+                                                duration = SnackbarDuration.Short
+                                            )
+                                            if (result == SnackbarResult.ActionPerformed) {
+                                                viewModel.unhideChannel(ch)
+                                            }
+                                        }
+                                    },
+                                    onUnhideChannel = { viewModel.unhideChannel(it) },
+                                    onUnhideAllChannels = { viewModel.unhideAllChannels() },
+                                    onHideLanguage = { viewModel.hideLanguage(it) },
                                     onOpenJioLogin = { showJioLogin = true },
                                     onLoadFreeChannels = { viewModel.loadDefaultFreePlaylists(silent = false) },
                                     onOpenPlaylists = { selectedTab = tabSources },

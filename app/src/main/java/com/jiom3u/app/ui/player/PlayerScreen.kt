@@ -107,6 +107,7 @@ fun PlayerScreen(
     onSwipeChannel: (Int) -> Channel?,
     onSwitchQuality: (JioTvQuality) -> Unit,
     onToggleFavorite: (Channel) -> Unit,
+    onUnhideChannel: (Channel) -> Unit = {},
     onEnterPip: () -> Unit
 ) {
     val context = LocalContext.current
@@ -522,7 +523,8 @@ fun PlayerScreen(
             onSetShowResolutionMenu = { showResolutionMenu = it },
             onSwitchQuality = onSwitchQuality,
             onCycleAspectRatio = ::cycleAspectRatio,
-            onEnterPip = onEnterPip
+            onEnterPip = onEnterPip,
+            onUnhideChannel = onUnhideChannel
         )
 
         ChannelInfoBanner(

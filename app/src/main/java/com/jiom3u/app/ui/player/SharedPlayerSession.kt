@@ -655,6 +655,13 @@ fun rememberSharedPlayerState(
                 state.subtitleTracks = parsedSubtitles
                 state.videoTracks = parsedVideo.distinctBy { it.height }.sortedByDescending { it.height }
                 val prefLang = state.preferredAudioLanguage
+                if (state.manualAudioOverride && state.selectedAudioId != null &&
+                    parsedAudio.isNotEmpty() && parsedAudio.none { it.id == state.selectedAudioId }
+                ) {
+                    state.manualAudioOverride = false
+                    state.selectedAudioId = null
+                    state.applyPreferredAudioLanguage(prefLang)
+                }
                 if (!state.manualAudioOverride && !prefLang.equals("auto", ignoreCase = true) && parsedAudio.size > 1) {
                     val alreadyMatches = parsedAudio.any { opt ->
                         opt.isSelected && AudioLanguageOptions.matchesTrack(prefLang, null, opt.label)

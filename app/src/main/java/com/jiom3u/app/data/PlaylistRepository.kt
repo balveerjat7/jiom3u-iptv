@@ -801,7 +801,20 @@ class PlaylistRepository(
         refreshFlows()
     }
 
+    fun updateHiddenInMemory(channelId: String, isHidden: Boolean) {
+        val current = _channels.value
+        val updated = com.jiom3u.app.model.ChannelState.withHidden(current, channelId, isHidden)
+        if (updated !== current) _channels.value = updated
+    }
+
+    fun updateHiddenIdsInMemory(channelIds: Set<String>, isHidden: Boolean) {
+        val current = _channels.value
+        val updated = com.jiom3u.app.model.ChannelState.withHiddenIds(current, channelIds, isHidden)
+        if (updated !== current) _channels.value = updated
+    }
+
     suspend fun setChannelHidden(channel: Channel, hidden: Boolean) = withContext(Dispatchers.IO) {
+        updateHiddenInMemory(channel.id, hidden)
         val edit = db.getEdit(channel.id)
         db.saveEdit(edit.copy(isHidden = hidden))
         refreshFlows()
@@ -809,10 +822,23 @@ class PlaylistRepository(
 
     suspend fun hideChannels(channels: List<Channel>) = withContext(Dispatchers.IO) {
         if (channels.isEmpty()) return@withContext
+        updateHiddenIdsInMemory(channels.map { it.id }.toSet(), true)
         channels.forEach { ch ->
             val edit = db.getEdit(ch.id)
             if (!edit.isHidden) {
                 db.saveEdit(edit.copy(isHidden = true))
+            }
+        }
+        refreshFlows()
+    }
+
+    suspend fun unhideChannels(channels: List<Channel>) = withContext(Dispatchers.IO) {
+        if (channels.isEmpty()) return@withContext
+        updateHiddenIdsInMemory(channels.map { it.id }.toSet(), false)
+        channels.forEach { ch ->
+            val edit = db.getEdit(ch.id)
+            if (edit.isHidden) {
+                db.saveEdit(edit.copy(isHidden = false))
             }
         }
         refreshFlows()

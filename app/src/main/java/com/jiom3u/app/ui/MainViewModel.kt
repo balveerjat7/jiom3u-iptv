@@ -72,6 +72,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val deadChannelChecker = DeadChannelChecker(app.httpClient)
 
     private var habitSessionChannel: Channel? = null
+    private var sessionPreferredQuality: JioTvQuality? = null
     private var habitSessionProgram: EpgProgram? = null
     private var habitSessionStartMs: Long = 0L
 
@@ -538,7 +539,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playChannel(
         channel: Channel,
-        quality: JioTvQuality = settingsStore.current.jioDefaultQuality,
+        quality: JioTvQuality? = null,
         forceFullscreen: Boolean? = null
     ) {
         autoResumedOnce = true
@@ -547,40 +548,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _previousChannel.value = prev
         }
         val s = settingsStore.current
+        if (quality != null) {
+            sessionPreferredQuality = quality
+        }
+        val requestedQuality = com.jiom3u.app.model.JioQualityResolver.pickEffectivePreferredQuality(
+            explicitQuality = quality,
+            sessionPreferredQuality = sessionPreferredQuality,
+            settingsDefaultQuality = s.jioDefaultQuality
+        )
         // Settings is the source of truth: Data-saver caps always win.
         // When "High" is chosen (and no cap applies), preferMax becomes true so
         // we request the adaptive stream and the player picks the highest
         // available bitrate (e.g. 1080p) instead of the fixed "high" (often 720p).
         val effectiveQuality = if (channel.isJioChannel) {
             com.jiom3u.app.data.DataUsagePolicy.computeEffectiveJioQuality(
-                preferred = quality,
+                preferred = requestedQuality,
                 networkKind = networkKind.value,
                 mobileDataMaxHeight = s.mobileDataMaxHeight,
                 hdOnlyOnWifi = s.hdOnlyOnWifi
             )
         } else {
-            quality
+            requestedQuality
         }
         // "High" means "give me max available quality": use the adaptive (AUTO)
         // manifest and let the player force highest bitrate. Data-saver cap wins.
         val preferMax = channel.isJioChannel &&
-            quality == JioTvQuality.HIGH &&
+            requestedQuality == JioTvQuality.HIGH &&
             com.jiom3u.app.data.DataUsagePolicy.computeMaxVideoHeight(
                 networkKind = networkKind.value,
                 mobileDataMaxHeight = s.mobileDataMaxHeight,
                 hdOnlyOnWifi = s.hdOnlyOnWifi
             ) == com.jiom3u.app.data.DataUsagePolicy.UNLIMITED_HEIGHT
-        val url = if (channel.isJioChannel && channel.drmLicenseKey.isBlank()) {
-            // For max quality ask for the adaptive (AUTO) manifest; the player's
-            // track selector will force the highest bitrate.
-            repository.buildJioLiveUrl(
-                settingsStore.effectiveJioBaseUrl(),
-                channel.jioChannelId,
-                if (preferMax) JioTvQuality.AUTO else effectiveQuality
-            )
-        } else {
-            channel.streamUrl
-        }
+        val url = com.jiom3u.app.model.JioQualityResolver.resolveJioLiveStreamUrl(
+            channel = channel,
+            baseUrl = settingsStore.effectiveJioBaseUrl(),
+            effectiveQuality = effectiveQuality,
+            preferMax = preferMax
+        )
         _activePlayback.value = ActivePlayback(
             channel = channel,
             overrideUrl = url,
@@ -688,6 +692,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun switchQuality(quality: JioTvQuality) {
         val current = _activePlayback.value ?: return
         if (!current.channel.isJioChannel) return
+        sessionPreferredQuality = quality
         val s = settingsStore.current
         val effectiveQuality = com.jiom3u.app.data.DataUsagePolicy.computeEffectiveJioQuality(
             preferred = quality,
@@ -701,17 +706,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 mobileDataMaxHeight = s.mobileDataMaxHeight,
                 hdOnlyOnWifi = s.hdOnlyOnWifi
             ) == com.jiom3u.app.data.DataUsagePolicy.UNLIMITED_HEIGHT
-        val url = if (current.channel.drmLicenseKey.isNotBlank()) {
-            val base = current.channel.streamUrl.substringBefore("?q=")
-            val q = if (preferMax) JioTvQuality.AUTO else effectiveQuality
-            if (q == JioTvQuality.AUTO) base else "$base?q=${q.apiValue}"
-        } else {
-            repository.buildJioLiveUrl(
-                settingsStore.effectiveJioBaseUrl(),
-                current.channel.jioChannelId,
-                if (preferMax) JioTvQuality.AUTO else effectiveQuality
-            )
-        }
+        val url = com.jiom3u.app.model.JioQualityResolver.resolveJioLiveStreamUrl(
+            channel = current.channel,
+            baseUrl = settingsStore.effectiveJioBaseUrl(),
+            effectiveQuality = effectiveQuality,
+            preferMax = preferMax
+        )
         _activePlayback.value = current.copy(
             overrideUrl = url,
             quality = effectiveQuality,
@@ -859,6 +859,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun beginHabitSession(channel: Channel, program: EpgProgram?) {
         flushHabitSession()
+        if (channel.isHidden) return
         habitSessionChannel = channel
         habitSessionProgram = program
         habitSessionStartMs = System.currentTimeMillis()
@@ -1136,6 +1137,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveChannelEdit(channel: Channel, name: String, group: String, hidden: Boolean, isProtected: Boolean = channel.isProtected) {
+        val active = _activePlayback.value
+        if (active != null && active.channel.id == channel.id) {
+            _activePlayback.value = active.copy(
+                channel = active.channel.copy(
+                    name = name.trim().ifBlank { active.channel.name },
+                    group = group.trim().ifBlank { active.channel.group },
+                    isHidden = hidden,
+                    isProtected = isProtected
+                )
+            )
+        }
         viewModelScope.launch {
             repository.updateChannelCustom(channel, name, group, hidden, isProtected)
             emitMessage("Channel updated")
@@ -1149,10 +1161,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun hideChannel(channel: Channel) {
+        repository.updateHiddenInMemory(channel.id, true)
+        val active = _activePlayback.value
+        if (active != null && active.channel.id == channel.id) {
+            _activePlayback.value = active.copy(channel = active.channel.copy(isHidden = true))
+        }
+        viewModelScope.launch {
+            repository.setChannelHidden(channel, true)
+        }
+    }
+
     fun unhideChannel(channel: Channel) {
+        repository.updateHiddenInMemory(channel.id, false)
+        val active = _activePlayback.value
+        if (active != null && active.channel.id == channel.id) {
+            _activePlayback.value = active.copy(channel = active.channel.copy(isHidden = false))
+        }
         viewModelScope.launch {
             repository.setChannelHidden(channel, false)
             emitMessage("${channel.name} restored")
+        }
+    }
+
+    fun unhideAllChannels() {
+        val targets = hiddenChannels.value
+        if (targets.isEmpty()) return
+        val ids = targets.map { it.id }.toSet()
+        repository.updateHiddenIdsInMemory(ids, false)
+        val active = _activePlayback.value
+        if (active != null && active.channel.id in ids) {
+            _activePlayback.value = active.copy(channel = active.channel.copy(isHidden = false))
+        }
+        viewModelScope.launch {
+            repository.unhideChannels(targets)
+            emitMessage("Restored ${targets.size} hidden channel${if (targets.size == 1) "" else "s"}")
+        }
+    }
+
+    fun hideLanguage(language: String) {
+        val trimmed = language.trim()
+        if (trimmed.isBlank() || trimmed.equals("All", ignoreCase = true)) return
+        val selectedPlaylist = settingsStore.current.selectedPlaylistFilter
+        val targets = visibleChannels.value.filter { ch ->
+            ch.language.equals(trimmed, ignoreCase = true) &&
+                (selectedPlaylist == "ALL" || ch.playlistId == selectedPlaylist)
+        }
+        if (targets.isEmpty()) return
+        val ids = targets.map { it.id }.toSet()
+        repository.updateHiddenIdsInMemory(ids, true)
+        val active = _activePlayback.value
+        if (active != null && active.channel.id in ids) {
+            _activePlayback.value = active.copy(channel = active.channel.copy(isHidden = true))
+        }
+        if (_selectedLanguage.value.equals(trimmed, ignoreCase = true)) {
+            _selectedLanguage.value = "All"
+        }
+        viewModelScope.launch {
+            repository.hideChannels(targets)
+            emitMessage("Hidden ${targets.size} $trimmed channel${if (targets.size == 1) "" else "s"}")
         }
     }
 
@@ -1243,7 +1310,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val prevQuality = settingsStore.current.jioDefaultQuality
         settingsStore.update(transform)
+        if (settingsStore.current.jioDefaultQuality != prevQuality) {
+            sessionPreferredQuality = null
+        }
     }
 
     fun unlockWithPin(pin: String): Boolean {
