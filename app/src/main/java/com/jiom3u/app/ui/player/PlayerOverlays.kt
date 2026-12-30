@@ -105,14 +105,14 @@ internal fun ChannelSwitchBanner(
     compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val logoSize = if (compact) 46.dp else 64.dp
+    val logoSize = if (compact) 46.dp else 62.dp
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(if (compact) 16.dp else 20.dp))
-            .background(Color.Black.copy(alpha = 0.84f))
-            .border(1.dp, AccentCyan.copy(alpha = 0.6f), RoundedCornerShape(if (compact) 16.dp else 20.dp))
+            .background(Color(0xE00B1018))
+            .border(1.dp, AccentCyan.copy(alpha = 0.45f), RoundedCornerShape(if (compact) 16.dp else 20.dp))
             .padding(
-                horizontal = if (compact) 16.dp else 24.dp,
+                horizontal = if (compact) 16.dp else 26.dp,
                 vertical = if (compact) 12.dp else 16.dp
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -122,17 +122,17 @@ internal fun ChannelSwitchBanner(
             Text(
                 directionLabel,
                 color = AccentCyan,
-                fontSize = if (compact) 9.5.sp else 11.sp,
+                fontSize = if (compact) 9.5.sp else 10.5.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp
+                letterSpacing = 0.8.sp
             )
         }
         Box(
             modifier = Modifier
                 .size(logoSize)
                 .clip(RoundedCornerShape(if (compact) 12.dp else 14.dp))
-                .background(Color.White.copy(alpha = 0.14f))
-                .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(if (compact) 12.dp else 14.dp))
+                .background(Color.White.copy(alpha = 0.1f))
+                .border(0.8.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(if (compact) 12.dp else 14.dp))
                 .padding(if (compact) 5.dp else 7.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -148,7 +148,7 @@ internal fun ChannelSwitchBanner(
                     Icons.Default.LiveTv,
                     contentDescription = null,
                     tint = AccentCyan,
-                    modifier = Modifier.size(if (compact) 26.dp else 34.dp)
+                    modifier = Modifier.size(if (compact) 26.dp else 32.dp)
                 )
             }
         }
@@ -268,7 +268,8 @@ internal fun BoxScope.PlayerGestureHud(
     hudProgress: Float,
     hudPreviewChannel: Channel?,
     channelSwipeToast: Channel?,
-    isInPipMode: Boolean
+    isInPipMode: Boolean,
+    controlsVisible: Boolean = false
 ) {
     if (isInPipMode) return
 
@@ -309,7 +310,7 @@ internal fun BoxScope.PlayerGestureHud(
             Spacer(Modifier.width(10.dp))
             Text(hudLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
-    } else if (channelSwipeToast != null) {
+    } else if (channelSwipeToast != null && !controlsVisible) {
         ChannelSwitchBanner(
             channel = channelSwipeToast,
             directionLabel = "NOW PLAYING",
@@ -345,7 +346,8 @@ internal fun PlayerControlsOverlay(
     onSwitchQuality: (JioTvQuality) -> Unit,
     onCycleAspectRatio: () -> Unit,
     onEnterPip: () -> Unit,
-    onUnhideChannel: (Channel) -> Unit = {}
+    onUnhideChannel: (Channel) -> Unit = {},
+    suppressCenterControls: Boolean = false
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -375,15 +377,15 @@ internal fun PlayerControlsOverlay(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.Black.copy(alpha = 0.94f),
-                                    Color.Black.copy(alpha = 0.6f),
+                                    Color.Black.copy(alpha = 0.92f),
+                                    Color.Black.copy(alpha = 0.52f),
                                     Color.Transparent
                                 )
                             )
                         )
                         .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
                         .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                        .padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 18.dp)
+                        .padding(start = 10.dp, end = 14.dp, top = 14.dp, bottom = 16.dp)
                         .align(Alignment.TopCenter),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -404,19 +406,24 @@ internal fun PlayerControlsOverlay(
                             contentDescription = channel.name,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(9.dp))
                                 .background(Color.White.copy(alpha = 0.1f))
-                                .padding(3.dp)
+                                .border(0.7.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(9.dp))
+                                .padding(4.dp)
                         )
                         Spacer(Modifier.width(10.dp))
                     }
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Text(
                             channel.name,
                             color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.5.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -477,49 +484,73 @@ internal fun PlayerControlsOverlay(
                         }
                     }
 
-                    IconButton(onClick = { onEditChannel(channel) }) {
-                        Icon(Icons.Default.Edit, contentDescription = "Channel settings", tint = Color.White)
-                    }
-                    IconButton(onClick = { onToggleFavorite(channel) }) {
-                        Icon(
-                            if (channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = "Favorite",
-                            tint = if (channel.isFavorite) AccentLive else Color.White
-                        )
-                    }
-                    IconButton(onClick = onOpenChannelDrawer) {
-                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Channels", tint = Color.White)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color.Black.copy(alpha = 0.42f))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
+                            .padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { onEditChannel(channel) }, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Default.Edit, contentDescription = "Channel settings", tint = Color.White, modifier = Modifier.size(19.dp))
+                        }
+                        IconButton(onClick = { onToggleFavorite(channel) }, modifier = Modifier.size(38.dp)) {
+                            Icon(
+                                if (channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = "Favorite",
+                                tint = if (channel.isFavorite) AccentLive else Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(onClick = onOpenChannelDrawer, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Channels", tint = Color.White, modifier = Modifier.size(21.dp))
+                        }
                     }
                 }
 
-                // Center Prev / Play-Pause / Next
-                Row(
-                    modifier = Modifier.align(Alignment.Center),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(26.dp)
-                ) {
-                    IconButton(
-                        onClick = { onSwipeChannel(-1) },
-                        modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
+                // Center Prev / Play-Pause / Next (hidden while a gesture HUD or switch banner is shown)
+                if (!suppressCenterControls) {
+                    Row(
+                        modifier = Modifier.align(Alignment.Center),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(32.dp)
                     ) {
-                        Icon(Icons.Default.SkipPrevious, contentDescription = "Previous channel", tint = Color.White, modifier = Modifier.size(28.dp))
-                    }
-                    IconButton(
-                        onClick = { playerState.togglePlayPause() },
-                        modifier = Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
-                    ) {
-                        Icon(
-                            if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = "Play/Pause",
-                            tint = Color.White,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onSwipeChannel(+1) },
-                        modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
-                    ) {
-                        Icon(Icons.Default.SkipNext, contentDescription = "Next channel", tint = Color.White, modifier = Modifier.size(28.dp))
+                        IconButton(
+                            onClick = { onSwipeChannel(-1) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.48f))
+                                .border(0.9.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                        ) {
+                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous channel", tint = Color.White, modifier = Modifier.size(26.dp))
+                        }
+                        IconButton(
+                            onClick = { playerState.togglePlayPause() },
+                            modifier = Modifier
+                                .size(66.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.56f))
+                                .border(1.2.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                        ) {
+                            Icon(
+                                if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = "Play/Pause",
+                                tint = Color.White,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onSwipeChannel(+1) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.48f))
+                                .border(0.9.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                        ) {
+                            Icon(Icons.Default.SkipNext, contentDescription = "Next channel", tint = Color.White, modifier = Modifier.size(26.dp))
+                        }
                     }
                 }
 
@@ -531,25 +562,25 @@ internal fun PlayerControlsOverlay(
                             Brush.verticalGradient(
                                 listOf(
                                     Color.Transparent,
-                                    Color.Black.copy(alpha = 0.58f),
-                                    Color.Black.copy(alpha = 0.92f)
+                                    Color.Black.copy(alpha = 0.55f),
+                                    Color.Black.copy(alpha = 0.94f)
                                 )
                             )
                         )
                         .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                        .padding(start = 14.dp, end = 14.dp, top = 24.dp, bottom = 12.dp)
+                        .padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 14.dp)
                         .align(Alignment.BottomCenter)
                 ) {
                     val activePosterUrl = playback.catchupPosterUrl?.takeIf { it.isNotBlank() }
                         ?: currentProgram?.posterUrl?.takeIf { it.isNotBlank() }
                     val activeTitle = playback.catchupTitle ?: currentProgram?.title
 
-                    // Sharp rectangular program poster + Now/Next info
+                    // Subtle rounded program poster + Now/Next info
                     if (activeTitle != null || activePosterUrl != null) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             if (activePosterUrl != null) {
                                 val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -562,11 +593,11 @@ internal fun PlayerControlsOverlay(
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .width(92.dp)
-                                        .height(52.dp)
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .width(96.dp)
+                                        .height(54.dp)
+                                        .clip(RoundedCornerShape(8.dp))
                                         .background(Color(0xFF0F131A))
-                                        .border(0.7.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(6.dp)),
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     AsyncImage(

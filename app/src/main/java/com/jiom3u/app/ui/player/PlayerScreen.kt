@@ -497,7 +497,8 @@ fun PlayerScreen(
             hudProgress = hudProgress,
             hudPreviewChannel = hudPreviewChannel,
             channelSwipeToast = channelSwipeToast,
-            isInPipMode = isInPipMode
+            isInPipMode = isInPipMode,
+            controlsVisible = showControls
         )
 
         PlayerControlsOverlay(
@@ -524,7 +525,8 @@ fun PlayerScreen(
             onSwitchQuality = onSwitchQuality,
             onCycleAspectRatio = ::cycleAspectRatio,
             onEnterPip = onEnterPip,
-            onUnhideChannel = onUnhideChannel
+            onUnhideChannel = onUnhideChannel,
+            suppressCenterControls = hudLabel != null || hudPreviewChannel != null || (channelSwipeToast != null && !showControls)
         )
 
         ChannelInfoBanner(
