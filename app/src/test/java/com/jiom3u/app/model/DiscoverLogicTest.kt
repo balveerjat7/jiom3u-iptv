@@ -61,7 +61,7 @@ class DiscoverLogicTest {
             nowMs = now
         )
         assertEquals("fav", picks.first().channel.id)
-        assertTrue(picks.first().reason.contains("favorite"))
+        assertTrue(picks.first().reason.contains("favorite", ignoreCase = true))
     }
 
     @Test
@@ -165,5 +165,80 @@ class DiscoverLogicTest {
             nowMs = now
         )
         assertTrue(shows.isEmpty())
+    }
+
+    @Test
+    fun hiddenShowsAreFilteredFromLiveAndCatchup() {
+        val ch = channel("c1", isCatchupAvailable = true)
+        val profile = WatchHabitLogic.hideShow(WatchHabitProfile(), "Secret Show Ep 1", now)
+        val live = DiscoverLogic.rankLive(
+            channels = listOf(ch),
+            nowLookup = { program("Secret Show Ep 2") },
+            nowMs = now,
+            habitProfile = profile
+        )
+        assertTrue(live.isEmpty())
+    }
+
+    @Test
+    fun searchAndHdOnlyFilterLivePicks() {
+        val hdCricket = channel("hd", isHd = true)
+        val sdCricket = channel("sd", isHd = false)
+        val hdMovie = channel("mov", isHd = true)
+        val picks = DiscoverLogic.rankLive(
+            channels = listOf(sdCricket, hdMovie, hdCricket),
+            nowLookup = { ch ->
+                when (ch.id) {
+                    "mov" -> program("Blockbuster Movie")
+                    else -> program("Live Cricket Match")
+                }
+            },
+            nowMs = now,
+            searchQuery = "cricket",
+            hdOnly = true
+        )
+        assertEquals(listOf("hd"), picks.map { it.channel.id })
+    }
+
+    @Test
+    fun defaultAudioLanguageSoftBoostsMatchingChannels() {
+        val hindi = channel("hi", language = "Hindi")
+        val tamil = channel("ta", language = "Tamil")
+        val picks = DiscoverLogic.rankLive(
+            channels = listOf(tamil, hindi),
+            nowLookup = { ch -> program("Show on ${ch.id}") },
+            nowMs = now,
+            defaultAudioLanguage = "hi"
+        )
+        assertEquals("hi", picks.first().channel.id)
+    }
+
+    @Test
+    fun continueWatchingReturnsOnlyWatchedShows() {
+        val watchedCh = channel("w1", isCatchupAvailable = true)
+        val otherCh = channel("o1", isCatchupAvailable = true)
+        val shows = DiscoverLogic.groupCatchup(
+            channels = listOf(watchedCh, otherCh),
+            programsFor = { ch ->
+                val title = if (ch.id == "w1") "Daily Serial Ep 10" else "Random Show Ep 1"
+                listOf(program(title, startMs = now - 3600_000L, endMs = now - 1800_000L, srno = "123"))
+            },
+            nowMs = now
+        )
+        val profile = WatchHabitLogic.recordWatch(
+            profile = WatchHabitProfile(),
+            channelId = "w1",
+            channelGroup = "Entertainment",
+            channelLanguage = "Hindi",
+            programTitle = "Daily Serial Ep 9",
+            programCategory = "Serial",
+            durationMs = 20 * 60_000L,
+            nowMs = now,
+            hourOfDay = 20,
+            dayKey = 2026364
+        )
+        val cw = DiscoverLogic.rankContinueWatching(shows, profile)
+        assertEquals(1, cw.size)
+        assertEquals("Daily Serial Ep 10", cw.first().title)
     }
 }

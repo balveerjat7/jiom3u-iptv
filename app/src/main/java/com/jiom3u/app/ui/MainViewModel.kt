@@ -20,6 +20,8 @@ import com.jiom3u.app.model.JioTvQuality
 import com.jiom3u.app.model.JioTvServerStatus
 import com.jiom3u.app.model.Playlist
 import com.jiom3u.app.model.ServerRunState
+import com.jiom3u.app.model.WatchHabitLogic
+import com.jiom3u.app.model.WatchHabitProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,10 +65,15 @@ data class DeadCheckUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as JioM3UApp
     val settingsStore = app.settingsStore
+    val watchHabitStore = app.watchHabitStore
     val repository = app.repository
     val serverManager = app.jioTvServerManager
     private val jioApi = app.jioTvApiClient
     private val deadChannelChecker = DeadChannelChecker(app.httpClient)
+
+    private var habitSessionChannel: Channel? = null
+    private var habitSessionProgram: EpgProgram? = null
+    private var habitSessionStartMs: Long = 0L
 
     private val _deadCheckState = MutableStateFlow(DeadCheckUiState())
     val deadCheckState: StateFlow<DeadCheckUiState> = _deadCheckState.asStateFlow()
@@ -77,6 +84,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var deadCheckJob: Job? = null
 
     val settings: StateFlow<AppSettings> = settingsStore.settings
+    val watchHabitProfile: StateFlow<WatchHabitProfile> = watchHabitStore.profile
     val serverStatus: StateFlow<JioTvServerStatus> = serverManager.status
     val playlists: StateFlow<List<Playlist>> = repository.playlists
     val allChannels: StateFlow<List<Channel>> = repository.channels
@@ -579,6 +587,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             quality = effectiveQuality,
             preferMaxQuality = preferMax
         )
+        beginHabitSession(channel, repository.getCurrentProgramFor(channel, nowPlaying.value))
         if (forceFullscreen != null) {
             _isPlayerFullscreen.value = forceFullscreen
         }
@@ -757,6 +766,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         overrideDrmLicenseUrl = info.licenseUrl.takeIf { it.isNotBlank() },
                         overrideDrmLicenseType = if (info.licenseUrl.isNotBlank()) "widevine" else null
                     )
+                    beginHabitSession(channel, cleanProgram)
                 } else if (channel.drmLicenseKey.isBlank()) {
                     // Non-DRM channel fallback: direct HLS catch-up stream endpoint.
                     val fallbackUrl = jioApi.buildCatchupUrl(baseUrl, channel.jioChannelId, cleanProgram)
@@ -833,7 +843,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    private fun flushHabitSession() {
+        val ch = habitSessionChannel ?: return
+        val start = habitSessionStartMs
+        val prog = habitSessionProgram
+        habitSessionChannel = null
+        habitSessionProgram = null
+        habitSessionStartMs = 0L
+        if (start <= 0L) return
+        val durationMs = System.currentTimeMillis() - start
+        if (durationMs >= WatchHabitLogic.MIN_WATCH_DURATION_MS) {
+            watchHabitStore.recordWatch(ch, prog, durationMs)
+        }
+    }
+
+    private fun beginHabitSession(channel: Channel, program: EpgProgram?) {
+        flushHabitSession()
+        habitSessionChannel = channel
+        habitSessionProgram = program
+        habitSessionStartMs = System.currentTimeMillis()
+    }
+
+    fun hideDiscoverShow(title: String) {
+        watchHabitStore.hideShow(title)
+        emitMessage("Hidden \"$title\" from Discover")
+    }
+
+    fun unhideDiscoverShow(showKey: String) {
+        watchHabitStore.unhideShow(showKey)
+    }
+
+    fun clearHiddenDiscoverShows() {
+        watchHabitStore.clearHiddenShows()
+        emitMessage("All hidden shows restored")
+    }
+
+    fun clearWatchHabits() {
+        habitSessionChannel = null
+        habitSessionProgram = null
+        habitSessionStartMs = 0L
+        watchHabitStore.clearAll()
+        emitMessage("Watch habits cleared")
+    }
+
+    override fun onCleared() {
+        flushHabitSession()
+        super.onCleared()
+    }
+
     fun closePlayer() {
+        flushHabitSession()
         _isPlayerFullscreen.value = false
         _activePlayback.value = null
     }

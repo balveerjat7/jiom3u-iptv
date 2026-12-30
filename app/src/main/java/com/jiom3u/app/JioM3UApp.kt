@@ -11,6 +11,7 @@ import com.jiom3u.app.data.ChannelDatabase
 import com.jiom3u.app.data.PlaylistRepository
 import com.jiom3u.app.data.ProgramReminderManager
 import com.jiom3u.app.data.SettingsStore
+import com.jiom3u.app.data.WatchHabitStore
 import com.jiom3u.app.data.XtreamClient
 import com.jiom3u.app.server.JioTvApiClient
 import com.jiom3u.app.server.JioTvServerManager
@@ -19,6 +20,8 @@ import java.util.concurrent.TimeUnit
 
 class JioM3UApp : Application(), ImageLoaderFactory {
     lateinit var settingsStore: SettingsStore
+        private set
+    lateinit var watchHabitStore: WatchHabitStore
         private set
     lateinit var httpClient: OkHttpClient
         private set
@@ -42,6 +45,7 @@ class JioM3UApp : Application(), ImageLoaderFactory {
         AppLogger.init(this)
         AppLogger.installCrashHandler(this)
         settingsStore = SettingsStore(this)
+        watchHabitStore = WatchHabitStore(this)
         httpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)

@@ -42,6 +42,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -125,6 +126,8 @@ fun SettingsScreen(
     onExportBackup: suspend (Uri, Boolean, String?) -> Result<BackupSummary> = { _, _, _ -> Result.failure(UnsupportedOperationException()) },
     onReadBackupText: suspend (Uri) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
     onApplyBackupRestore: (BackupPayload, Boolean) -> Unit = { _, _ -> },
+    watchHabitSummary: String = "",
+    onClearWatchHabits: () -> Unit = {},
     onNotify: (String) -> Unit = {}
 ) {
     var remoteUrlDraft by remember(settings.jioRemoteServerUrl) { mutableStateOf(settings.jioRemoteServerUrl) }
@@ -497,6 +500,19 @@ fun SettingsScreen(
                     onClick = { onUpdateSettings { it.copy(customUserAgent = uaDraft.trim()) } },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Save User-Agent") }
+                if (watchHabitSummary.isNotBlank()) {
+                    HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f))
+                    Text("Discover Watch Habits", color = TextSecondary, fontSize = 12.sp)
+                    Text(
+                        "$watchHabitSummary (auto-decays in 7 days, capped & cleaned automatically)",
+                        color = TextMuted,
+                        fontSize = 11.sp
+                    )
+                    OutlinedButton(
+                        onClick = onClearWatchHabits,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Clear Watch Habits") }
+                }
             }
         }
 

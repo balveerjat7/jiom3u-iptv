@@ -193,6 +193,7 @@ class MainActivity : ComponentActivity() {
                 val deadCheckState by viewModel.deadCheckState.collectAsState()
                 val showDeadCheckDialog by viewModel.showDeadCheckDialog.collectAsState()
                 val reminders by viewModel.reminders.collectAsState()
+                val watchHabitProfile by viewModel.watchHabitProfile.collectAsState()
                 val audioOnlyMode by viewModel.audioOnlyMode.collectAsState()
                 val networkKind by viewModel.networkKind.collectAsState()
                 val effectiveMaxHeight = remember(networkKind, settings.mobileDataMaxHeight, settings.hdOnlyOnWifi) {
@@ -520,11 +521,21 @@ class MainActivity : ComponentActivity() {
                                     selectedLanguage = selectedLanguage,
                                     onSelectLanguage = { viewModel.selectLanguage(it) },
                                     hideSubscription = settings.jioHideSubscriptionChannels,
+                                    defaultAudioLanguage = settings.defaultAudioLanguage,
+                                    habitProfile = watchHabitProfile,
+                                    reminders = reminders,
                                     nowLookup = { ch -> viewModel.repository.getCurrentProgramFor(ch, nowPlaying) },
                                     nextLookup = { ch -> viewModel.repository.getNextProgramFor(ch, nextPlaying) },
                                     upcomingLookup = { ch, map, now -> viewModel.repository.getUpcomingProgramsFor(ch, map, now) },
                                     onPlayLive = { openChannelWithGuard(it, switchToHome = false) },
                                     onPlayCatchup = { ch, prog -> viewModel.playCatchup(ch, prog) },
+                                    onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                    onSetReminder = { ch, prog, lead -> viewModel.setProgramReminder(ch, prog, lead) },
+                                    onCancelReminder = { id -> viewModel.cancelProgramReminder(id) },
+                                    onHideShow = { title -> viewModel.hideDiscoverShow(title) },
+                                    onUnhideShow = { key -> viewModel.unhideDiscoverShow(key) },
+                                    onClearHiddenShows = { viewModel.clearHiddenDiscoverShows() },
+                                    onRefreshGuide = { list -> viewModel.refreshGuideFor(list) },
                                     inlinePlayerSlot = inlinePlayerSlot
                                 )
 
@@ -597,6 +608,8 @@ class MainActivity : ComponentActivity() {
                                     onExportBackup = { uri, includePass, encPass -> viewModel.exportBackupToUri(uri, includePass, encPass) },
                                     onReadBackupText = { uri -> viewModel.readBackupTextFromUri(uri) },
                                     onApplyBackupRestore = { payload, replace -> viewModel.applyBackupRestore(payload, replace) },
+                                    watchHabitSummary = com.jiom3u.app.model.WatchHabitLogic.summary(watchHabitProfile),
+                                    onClearWatchHabits = { viewModel.clearWatchHabits() },
                                     onNotify = { viewModel.emitMessage(it) }
                                 )
                             }
