@@ -425,16 +425,6 @@ fun SettingsScreen(
                     )
                 }
 
-                Text("Default JioTV Quality", color = TextSecondary, fontSize = 12.sp)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(JioTvQuality.entries) { q ->
-                        FilterChip(
-                            selected = settings.jioDefaultQuality == q,
-                            onClick = { onUpdateSettings { it.copy(jioDefaultQuality = q) } },
-                            label = { Text(q.label, fontSize = 12.sp) }
-                        )
-                    }
-                }
 
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = AccentCyan),
@@ -542,6 +532,16 @@ fun SettingsScreen(
                             selected = settings.mobileDataMaxHeight == h,
                             onClick = { onUpdateSettings { it.copy(mobileDataMaxHeight = h) } },
                             label = { Text(label, fontSize = 11.5.sp) }
+                        )
+                    }
+                }
+                Text("Default JioTV Quality", color = TextSecondary, fontSize = 12.sp)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(JioTvQuality.entries) { q ->
+                        FilterChip(
+                            selected = settings.jioDefaultQuality == q,
+                            onClick = { onUpdateSettings { it.copy(jioDefaultQuality = q) } },
+                            label = { Text(q.label, fontSize = 12.sp) }
                         )
                     }
                 }
