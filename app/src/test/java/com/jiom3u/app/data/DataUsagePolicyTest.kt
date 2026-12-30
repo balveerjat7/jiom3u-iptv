@@ -62,4 +62,5 @@ class DataUsagePolicyTest {
             DataUsagePolicy.computeEffectiveJioQuality(JioTvQuality.HIGH, NetworkKind.MOBILE, 720, false)
         )
     }
+
 }

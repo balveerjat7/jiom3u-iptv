@@ -44,7 +44,10 @@ data class ActivePlayback(
     val catchupTitle: String? = null,
     val catchupPosterUrl: String? = null,
     val overrideDrmLicenseUrl: String? = null,
-    val overrideDrmLicenseType: String? = null
+    val overrideDrmLicenseType: String? = null,
+    // When true, ask the player to force the highest supported bitrate
+    // (used for "High" setting) while still using the adaptive stream.
+    val preferMaxQuality: Boolean = false
 )
 
 data class DeadCheckUiState(
@@ -89,6 +92,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _selectedLanguage = MutableStateFlow("All")
     val selectedLanguage: StateFlow<String> = _selectedLanguage.asStateFlow()
+
+    // Drawer category is synced with the Home/Live TV category so a selection on
+    // either screen is reflected on the other. Both read/write the same state.
+    val playerDrawerCategory: StateFlow<String> = _selectedCategory
+
+    fun selectPlayerDrawerCategory(category: String) {
+        _selectedCategory.value = category
+    }
+
+    /** Channel pool visible in the player drawer for the current category + language. */
+    fun playerSwipeChannels(category: String = _selectedCategory.value): List<Channel> =
+        com.jiom3u.app.model.PlayerSwipeLogic.resolvePool(
+            channels = visibleChannels.value,
+            language = _selectedLanguage.value,
+            category = category
+        )
 
     private val _favoritesOnly = MutableStateFlow(false)
     val favoritesOnly: StateFlow<Boolean> = _favoritesOnly.asStateFlow()
@@ -520,6 +539,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _previousChannel.value = prev
         }
         val s = settingsStore.current
+        // Settings is the source of truth: Data-saver caps always win.
+        // When "High" is chosen (and no cap applies), preferMax becomes true so
+        // we request the adaptive stream and the player picks the highest
+        // available bitrate (e.g. 1080p) instead of the fixed "high" (often 720p).
         val effectiveQuality = if (channel.isJioChannel) {
             com.jiom3u.app.data.DataUsagePolicy.computeEffectiveJioQuality(
                 preferred = quality,
@@ -530,12 +553,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             quality
         }
+        // "High" means "give me max available quality": use the adaptive (AUTO)
+        // manifest and let the player force highest bitrate. Data-saver cap wins.
+        val preferMax = channel.isJioChannel &&
+            quality == JioTvQuality.HIGH &&
+            com.jiom3u.app.data.DataUsagePolicy.computeMaxVideoHeight(
+                networkKind = networkKind.value,
+                mobileDataMaxHeight = s.mobileDataMaxHeight,
+                hdOnlyOnWifi = s.hdOnlyOnWifi
+            ) == com.jiom3u.app.data.DataUsagePolicy.UNLIMITED_HEIGHT
         val url = if (channel.isJioChannel && channel.drmLicenseKey.isBlank()) {
-            repository.buildJioLiveUrl(settingsStore.effectiveJioBaseUrl(), channel.jioChannelId, effectiveQuality)
+            // For max quality ask for the adaptive (AUTO) manifest; the player's
+            // track selector will force the highest bitrate.
+            repository.buildJioLiveUrl(
+                settingsStore.effectiveJioBaseUrl(),
+                channel.jioChannelId,
+                if (preferMax) JioTvQuality.AUTO else effectiveQuality
+            )
         } else {
             channel.streamUrl
         }
-        _activePlayback.value = ActivePlayback(channel = channel, overrideUrl = url, quality = effectiveQuality)
+        _activePlayback.value = ActivePlayback(
+            channel = channel,
+            overrideUrl = url,
+            quality = effectiveQuality,
+            preferMaxQuality = preferMax
+        )
         if (forceFullscreen != null) {
             _isPlayerFullscreen.value = forceFullscreen
         }
@@ -612,33 +655,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return prev
     }
 
-    fun playAdjacentChannel(delta: Int): Channel? {
+    fun playAdjacentChannel(delta: Int, respectDrawerCategory: Boolean = false): Channel? {
         val current = _activePlayback.value?.channel ?: return null
-        val list = filteredChannels.value.ifEmpty { visibleChannels.value }
-        if (list.size <= 1) return null
-        val idx = list.indexOfFirst { it.id == current.id }
-        val nextIdx = if (idx < 0) 0 else ((idx + delta) % list.size + list.size) % list.size
-        val next = list[nextIdx]
-        playChannel(next)
+        // Swipe/next-prev in the full-screen player follows the category+language
+        // chosen in that player's drawer; mini-player/system actions keep the
+        // global filtered list.
+        val pool = if (respectDrawerCategory) {
+            playerSwipeChannels().ifEmpty { visibleChannels.value }
+        } else {
+            filteredChannels.value.ifEmpty { visibleChannels.value }
+        }
+        if (pool.size <= 1) return null
+        val idx = pool.indexOfFirst { it.id == current.id }
+        val nextIdx = if (idx < 0) 0 else ((idx + delta) % pool.size + pool.size) % pool.size
+        val next = pool[nextIdx]
+        // Keep the channel's own quality choice when swiping; only fall back to
+        // the default when there is no active playback context.
+        val q = _activePlayback.value?.quality ?: settingsStore.current.jioDefaultQuality
+        playChannel(next, q)
         return next
     }
 
     fun switchQuality(quality: JioTvQuality) {
         val current = _activePlayback.value ?: return
         if (!current.channel.isJioChannel) return
+        val s = settingsStore.current
+        val effectiveQuality = com.jiom3u.app.data.DataUsagePolicy.computeEffectiveJioQuality(
+            preferred = quality,
+            networkKind = networkKind.value,
+            mobileDataMaxHeight = s.mobileDataMaxHeight,
+            hdOnlyOnWifi = s.hdOnlyOnWifi
+        )
+        val preferMax = quality == JioTvQuality.HIGH &&
+            com.jiom3u.app.data.DataUsagePolicy.computeMaxVideoHeight(
+                networkKind = networkKind.value,
+                mobileDataMaxHeight = s.mobileDataMaxHeight,
+                hdOnlyOnWifi = s.hdOnlyOnWifi
+            ) == com.jiom3u.app.data.DataUsagePolicy.UNLIMITED_HEIGHT
         val url = if (current.channel.drmLicenseKey.isNotBlank()) {
             val base = current.channel.streamUrl.substringBefore("?q=")
-            if (quality == JioTvQuality.AUTO) base else "$base?q=${quality.apiValue}"
+            val q = if (preferMax) JioTvQuality.AUTO else effectiveQuality
+            if (q == JioTvQuality.AUTO) base else "$base?q=${q.apiValue}"
         } else {
-            repository.buildJioLiveUrl(settingsStore.effectiveJioBaseUrl(), current.channel.jioChannelId, quality)
+            repository.buildJioLiveUrl(
+                settingsStore.effectiveJioBaseUrl(),
+                current.channel.jioChannelId,
+                if (preferMax) JioTvQuality.AUTO else effectiveQuality
+            )
         }
         _activePlayback.value = current.copy(
             overrideUrl = url,
-            quality = quality,
+            quality = effectiveQuality,
             catchupTitle = null,
             catchupPosterUrl = null,
             overrideDrmLicenseUrl = null,
-            overrideDrmLicenseType = null
+            overrideDrmLicenseType = null,
+            preferMaxQuality = preferMax
         )
     }
 

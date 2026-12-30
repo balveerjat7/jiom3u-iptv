@@ -128,6 +128,7 @@ class SharedPlayerState(
     var durationMs by mutableStateOf(0L)
         internal set
     private var lastMaxVideoHeight: Int = Int.MAX_VALUE
+    private var lastPreferHighest: Boolean = false
     internal var preferredAudioLanguage: String = "auto"
     internal var manualAudioOverride: Boolean = false
     private var onAudioOnlyToggleCallback: ((Boolean) -> Unit)? = null
@@ -181,17 +182,23 @@ class SharedPlayerState(
         onAudioOnlyToggleCallback = cb
     }
 
-    internal fun applyVideoConstraints(audioOnly: Boolean, maxVideoHeight: Int) {
+    internal fun applyVideoConstraints(audioOnly: Boolean, maxVideoHeight: Int, preferHighest: Boolean = false) {
         isAudioOnly = audioOnly
         lastMaxVideoHeight = maxVideoHeight
+        lastPreferHighest = preferHighest
         val builder = exoPlayer.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly)
         if (!audioOnly) {
             if (maxVideoHeight < Int.MAX_VALUE && maxVideoHeight > 0) {
                 builder.setMaxVideoSize(Int.MAX_VALUE, maxVideoHeight)
+                // A hard cap wins over "prefer highest"; avoid fighting the data saver.
+                builder.setForceHighestSupportedBitrate(false)
             } else {
                 builder.clearVideoSizeConstraints()
+                builder.setForceHighestSupportedBitrate(preferHighest)
             }
+        } else {
+            builder.setForceHighestSupportedBitrate(false)
         }
         exoPlayer.trackSelectionParameters = builder.build()
     }
@@ -201,7 +208,7 @@ class SharedPlayerState(
     }
 
     fun setAudioOnly(enabled: Boolean) {
-        applyVideoConstraints(enabled, lastMaxVideoHeight)
+        applyVideoConstraints(enabled, lastMaxVideoHeight, lastPreferHighest)
         onAudioOnlyToggleCallback?.invoke(enabled)
     }
 
@@ -265,8 +272,10 @@ class SharedPlayerState(
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
         if (lastMaxVideoHeight < Int.MAX_VALUE && lastMaxVideoHeight > 0) {
             builder.setMaxVideoSize(Int.MAX_VALUE, lastMaxVideoHeight)
+            builder.setForceHighestSupportedBitrate(false)
         } else {
             builder.clearVideoSizeConstraints()
+            builder.setForceHighestSupportedBitrate(lastPreferHighest)
         }
         exoPlayer.trackSelectionParameters = builder.build()
     }
@@ -277,6 +286,8 @@ class SharedPlayerState(
             .buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            // Manual pick is explicit; don't let "force highest" fight it.
+            .setForceHighestSupportedBitrate(false)
             .setOverrideForType(TrackSelectionOverride(track.trackGroup, listOf(track.trackIndex)))
             .build()
         if (isAudioOnly) {
@@ -338,6 +349,14 @@ fun rememberSharedPlayerState(
     // Reuse the same ExoPlayer/MediaSession when switching between channels with the same
     // network + DRM configuration, avoiding full player/session teardown on every tap.
     // Lower start buffer thresholds so a switched channel begins playing sooner.
+    val preferHighest = remember(playback.preferMaxQuality, playback.quality, maxVideoHeight) {
+        // Prefer the highest bitrate when the playback asked for max (High
+        // setting) or the playback is explicitly marked preferMax. A
+        // data-saver cap (maxVideoHeight set) always wins over this.
+        (playback.preferMaxQuality || playback.quality == com.jiom3u.app.model.JioTvQuality.HIGH) &&
+            (maxVideoHeight == Int.MAX_VALUE || maxVideoHeight <= 0)
+    }
+
     val state = remember(
         isCatchupStream,
         useDrm,
@@ -397,15 +416,23 @@ fun rememberSharedPlayerState(
             onRetryRequested = { retryToken++ }
         ).apply {
             bindAudioOnlyCallback { currentOnAudioOnlyChange(it) }
-            applyVideoConstraints(audioOnly = audioOnly, maxVideoHeight = maxVideoHeight)
+            applyVideoConstraints(
+                audioOnly = audioOnly,
+                maxVideoHeight = maxVideoHeight,
+                preferHighest = preferHighest
+            )
             applyPreferredAudioLanguage(defaultAudioLanguage)
             activeDataLimitLabel = dataLimitLabel
         }
     }
 
-    LaunchedEffect(state, audioOnly, maxVideoHeight, dataLimitLabel, defaultAudioLanguage) {
+    LaunchedEffect(state, audioOnly, maxVideoHeight, dataLimitLabel, defaultAudioLanguage, preferHighest) {
         state.bindAudioOnlyCallback { currentOnAudioOnlyChange(it) }
-        state.applyVideoConstraints(audioOnly = audioOnly, maxVideoHeight = maxVideoHeight)
+        state.applyVideoConstraints(
+            audioOnly = audioOnly,
+            maxVideoHeight = maxVideoHeight,
+            preferHighest = preferHighest
+        )
         if (!state.manualAudioOverride) {
             state.applyPreferredAudioLanguage(defaultAudioLanguage)
         }
