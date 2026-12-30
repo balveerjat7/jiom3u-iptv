@@ -42,6 +42,7 @@ class JioTvServerManager(
     val status: StateFlow<JioTvServerStatus> = _status.asStateFlow()
 
     private var process: Process? = null
+    private var startJob: Job? = null
     private var logJob: Job? = null
     private var healthJob: Job? = null
     private var restartJob: Job? = null
@@ -103,9 +104,11 @@ class JioTvServerManager(
             checkRemoteHealth()
             return
         }
+        // Keep an already-alive process OR an in-flight start coroutine running so we never spawn duplicates.
+        if (startJob?.isActive == true) {
+            return
+        }
         val ownProcessAlive = process?.isAlive == true
-
-        // Keep an already-alive process running whether STARTING or RUNNING so we never kill it mid-request.
         if (ownProcessAlive &&
             (_status.value.state == ServerRunState.STARTING || _status.value.state == ServerRunState.RUNNING)
         ) {
@@ -132,7 +135,7 @@ class JioTvServerManager(
             return
         }
 
-        scope.launch {
+        startJob = scope.launch {
             try {
                 // Port is serving something but we don't own a live process for it.
                 // Don't claim it's "ready" and don't start a duplicate that will fail to bind.
@@ -299,6 +302,8 @@ class JioTvServerManager(
                         }
                     }
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 appendLog("Failed to start JioTV Go: ${e.message}")
                 updateStatus {
@@ -313,6 +318,8 @@ class JioTvServerManager(
 
     @Synchronized
     fun stopEmbeddedProcess() {
+        startJob?.cancel()
+        startJob = null
         healthJob?.cancel()
         healthJob = null
         logJob?.cancel()

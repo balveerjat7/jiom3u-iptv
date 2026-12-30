@@ -339,7 +339,8 @@ jobs:
           })
 
           resp = subprocess.check_output([
-              "curl", "-sS", "-X", "POST", f"{base_api}/sendMessage",
+              "curl", "-sS", "--retry", "3", "--retry-delay", "3", "--retry-all-errors",
+              "-X", "POST", f"{base_api}/sendMessage",
               "-H", "Content-Type: application/json",
               "-d", msg_payload,
           ]).decode("utf-8", errors="replace")
@@ -354,23 +355,31 @@ jobs:
               (f"dist/JioM3U-IPTV-{tag}-armeabi-v7a.apk", f"📱 JioM3U IPTV {tag} (armeabi-v7a) — Older 32-bit Android phones"),
               (f"dist/JioM3U-IPTV-{tag}.apk", f"📦 JioM3U IPTV {tag} (Universal) — Works on all Android devices"),
           ]
+          failed = False
           for path, caption in uploads:
               p = pathlib.Path(path).resolve()
               if not p.is_file():
                   print(f"Skipping missing APK: {path}")
                   continue
-              doc_resp = subprocess.check_output([
-                  "curl", "-sS", "-X", "POST", f"{base_api}/sendDocument",
-                  "--form-string", f"chat_id={chat_id}",
-                  "-F", f"document=@{p};type=application/vnd.android.package-archive",
-                  "--form-string", f"caption={caption}",
-              ]).decode("utf-8", errors="replace")
-              doc_json = json.loads(doc_resp)
-              if doc_json.get("ok"):
-                  print(f"Uploaded {p.name} to Telegram channel.")
-              else:
-                  print(f"Failed uploading {p.name}: {doc_json.get('description', 'unknown error')}", file=sys.stderr)
-                  sys.exit(1)
+              try:
+                  doc_resp = subprocess.check_output([
+                      "curl", "-sS", "--retry", "3", "--retry-delay", "3", "--retry-all-errors",
+                      "-X", "POST", f"{base_api}/sendDocument",
+                      "--form-string", f"chat_id={chat_id}",
+                      "-F", f"document=@{p};type=application/vnd.android.package-archive",
+                      "--form-string", f"caption={caption}",
+                  ]).decode("utf-8", errors="replace")
+                  doc_json = json.loads(doc_resp)
+                  if doc_json.get("ok"):
+                      print(f"Uploaded {p.name} to Telegram channel.")
+                  else:
+                      print(f"Failed uploading {p.name}: {doc_json.get('description', 'unknown error')}", file=sys.stderr)
+                      failed = True
+              except Exception as exc:
+                  print(f"Failed uploading {p.name}: {exc}", file=sys.stderr)
+                  failed = True
+          if failed:
+              sys.exit(1)
           PYEOF
 
       - name: Cleanup signing files
