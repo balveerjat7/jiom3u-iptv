@@ -1,18 +1,18 @@
 {
-  "versionName": "1.29.4",
-  "versionCode": 43,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.29.4/JioM3U-IPTV-v1.29.4.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.29.4",
-  "sizeBytes": 18614466,
-  "notes": "JioM3U IPTV v1.29.4 (Build 43)",
+  "versionName": "1.29.5",
+  "versionCode": 44,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.29.5/JioM3U-IPTV-v1.29.5.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.29.5",
+  "sizeBytes": 18614574,
+  "notes": "JioM3U IPTV v1.29.5 (Build 44)",
   "abiApks": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.29.4/JioM3U-IPTV-v1.29.4-arm64-v8a.apk",
-      "sizeBytes": 11325373
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.29.5/JioM3U-IPTV-v1.29.5-arm64-v8a.apk",
+      "sizeBytes": 11325481
     },
     "armeabi-v7a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.29.4/JioM3U-IPTV-v1.29.4-armeabi-v7a.apk",
-      "sizeBytes": 11644085
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.29.5/JioM3U-IPTV-v1.29.5-armeabi-v7a.apk",
+      "sizeBytes": 11644193
     }
   }
 }
