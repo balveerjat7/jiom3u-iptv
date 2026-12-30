@@ -62,4 +62,54 @@ class DataUsagePolicyTest {
             DataUsagePolicy.computeEffectiveJioQuality(JioTvQuality.HIGH, NetworkKind.MOBILE, 720, false)
         )
     }
+
+    @Test
+    fun maxVideoQualitySettingForcesAdaptiveAuto() {
+        // With "Max video quality" on, any requested quality resolves to AUTO
+        // (adaptive stream) so the player can pick the highest available bitrate.
+        assertEquals(
+            JioTvQuality.AUTO,
+            DataUsagePolicy.resolveJioQualityForMax(
+                preferred = JioTvQuality.HIGH,
+                preferMaxVideoQuality = true,
+                networkKind = NetworkKind.WIFI,
+                mobileDataMaxHeight = 0,
+                hdOnlyOnWifi = false
+            )
+        )
+        assertEquals(
+            JioTvQuality.AUTO,
+            DataUsagePolicy.resolveJioQualityForMax(
+                preferred = JioTvQuality.LOW,
+                preferMaxVideoQuality = true,
+                networkKind = NetworkKind.MOBILE,
+                mobileDataMaxHeight = 360,
+                hdOnlyOnWifi = false
+            )
+        )
+    }
+
+    @Test
+    fun maxVideoQualityOffKeepsExistingMapping() {
+        assertEquals(
+            JioTvQuality.LOW,
+            DataUsagePolicy.resolveJioQualityForMax(
+                preferred = JioTvQuality.HIGH,
+                preferMaxVideoQuality = false,
+                networkKind = NetworkKind.MOBILE,
+                mobileDataMaxHeight = 360,
+                hdOnlyOnWifi = false
+            )
+        )
+        assertEquals(
+            JioTvQuality.HIGH,
+            DataUsagePolicy.resolveJioQualityForMax(
+                preferred = JioTvQuality.HIGH,
+                preferMaxVideoQuality = false,
+                networkKind = NetworkKind.WIFI,
+                mobileDataMaxHeight = 0,
+                hdOnlyOnWifi = false
+            )
+        )
+    }
 }

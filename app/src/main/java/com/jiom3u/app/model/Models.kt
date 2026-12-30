@@ -140,6 +140,7 @@ data class AppSettings(
     val jioAutoStart: Boolean = true,
     val jioDefaultQuality: JioTvQuality = JioTvQuality.AUTO,
     val jioHideSubscriptionChannels: Boolean = false,
+    val preferMaxVideoQuality: Boolean = false,
     val defaultAspectRatio: AspectRatioMode = AspectRatioMode.FIT,
     val defaultAudioLanguage: String = "auto",
     val autoReconnect: Boolean = true,

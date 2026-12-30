@@ -171,6 +171,7 @@ class MainActivity : ComponentActivity() {
                 val selectedCategory by viewModel.selectedCategory.collectAsState()
                 val languages by viewModel.availableLanguages.collectAsState()
                 val selectedLanguage by viewModel.selectedLanguage.collectAsState()
+                val playerDrawerCategory by viewModel.playerDrawerCategory.collectAsState()
                 val searchQuery by viewModel.searchQuery.collectAsState()
                 val nowPlaying by viewModel.nowPlaying.collectAsState()
                 val nextPlaying by viewModel.nextPlaying.collectAsState()
@@ -270,10 +271,11 @@ class MainActivity : ComponentActivity() {
                         programTitle = activeProgramTitle,
                         audioOnly = audioOnlyMode,
                         maxVideoHeight = effectiveMaxHeight,
+                        preferMaxVideoQuality = settings.preferMaxVideoQuality,
                         dataLimitLabel = dataLimitLabel,
                         defaultAudioLanguage = settings.defaultAudioLanguage,
                         onAudioOnlyChange = { enabled -> viewModel.setAudioOnlyMode(enabled) },
-                        onSwitchChannel = { delta -> viewModel.playAdjacentChannel(delta) }
+                        onSwitchChannel = { delta -> viewModel.playAdjacentChannel(delta, respectDrawerCategory = true) }
                     )
                 }
 
@@ -387,10 +389,13 @@ class MainActivity : ComponentActivity() {
                             playback = pb,
                             playerState = sharedPlayerState,
                             channels = filteredChannels.ifEmpty { visibleChannels },
+                            swipeChannels = viewModel.playerSwipeChannels(playerDrawerCategory),
                             drawerChannels = visibleChannels,
                             previousChannel = previousChannel,
                             selectedLanguage = selectedLanguage,
                             onSelectLanguage = { viewModel.selectLanguage(it) },
+                            drawerCategory = playerDrawerCategory,
+                            onSelectDrawerCategory = { viewModel.selectPlayerDrawerCategory(it) },
                             currentProgram = currentProg,
                             nextProgram = nextProg,
                             nowPlayingLookup = { ch -> viewModel.repository.getCurrentProgramFor(ch, nowPlaying) },
@@ -407,7 +412,7 @@ class MainActivity : ComponentActivity() {
                             onMinimize = { viewModel.exitFullscreen() },
                             onSelectChannel = { openChannelWithGuard(it) },
                             onRecallLastChannel = { viewModel.recallLastChannel() },
-                            onSwipeChannel = { delta -> viewModel.playAdjacentChannel(delta) },
+                            onSwipeChannel = { delta -> viewModel.playAdjacentChannel(delta, respectDrawerCategory = true) },
                             onSwitchQuality = { viewModel.switchQuality(it) },
                             onToggleFavorite = { viewModel.toggleFavorite(it) },
                             onEnterPip = { enterPlayerPip() }

@@ -90,6 +90,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedLanguage = MutableStateFlow("All")
     val selectedLanguage: StateFlow<String> = _selectedLanguage.asStateFlow()
 
+    // Category chosen inside the full-screen player's drawer; also governs swipe/next-prev.
+    private val _playerDrawerCategory = MutableStateFlow("All")
+    val playerDrawerCategory: StateFlow<String> = _playerDrawerCategory.asStateFlow()
+
+    fun selectPlayerDrawerCategory(category: String) {
+        _playerDrawerCategory.value = category
+    }
+
+    /** Channel pool visible in the player drawer for the current category + language. */
+    fun playerSwipeChannels(category: String = _playerDrawerCategory.value): List<Channel> =
+        com.jiom3u.app.model.PlayerSwipeLogic.resolvePool(
+            channels = visibleChannels.value,
+            language = _selectedLanguage.value,
+            category = category
+        )
+
     private val _favoritesOnly = MutableStateFlow(false)
     val favoritesOnly: StateFlow<Boolean> = _favoritesOnly.asStateFlow()
 
@@ -521,8 +537,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val s = settingsStore.current
         val effectiveQuality = if (channel.isJioChannel) {
-            com.jiom3u.app.data.DataUsagePolicy.computeEffectiveJioQuality(
+            com.jiom3u.app.data.DataUsagePolicy.resolveJioQualityForMax(
                 preferred = quality,
+                preferMaxVideoQuality = s.preferMaxVideoQuality,
                 networkKind = networkKind.value,
                 mobileDataMaxHeight = s.mobileDataMaxHeight,
                 hdOnlyOnWifi = s.hdOnlyOnWifi
@@ -612,13 +629,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return prev
     }
 
-    fun playAdjacentChannel(delta: Int): Channel? {
+    fun playAdjacentChannel(delta: Int, respectDrawerCategory: Boolean = false): Channel? {
         val current = _activePlayback.value?.channel ?: return null
-        val list = filteredChannels.value.ifEmpty { visibleChannels.value }
-        if (list.size <= 1) return null
-        val idx = list.indexOfFirst { it.id == current.id }
-        val nextIdx = if (idx < 0) 0 else ((idx + delta) % list.size + list.size) % list.size
-        val next = list[nextIdx]
+        // Swipe/next-prev in the full-screen player follows the category+language
+        // chosen in that player's drawer; mini-player/system actions keep the
+        // global filtered list.
+        val pool = if (respectDrawerCategory) {
+            playerSwipeChannels().ifEmpty { visibleChannels.value }
+        } else {
+            filteredChannels.value.ifEmpty { visibleChannels.value }
+        }
+        if (pool.size <= 1) return null
+        val idx = pool.indexOfFirst { it.id == current.id }
+        val nextIdx = if (idx < 0) 0 else ((idx + delta) % pool.size + pool.size) % pool.size
+        val next = pool[nextIdx]
         playChannel(next)
         return next
     }
@@ -626,15 +650,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun switchQuality(quality: JioTvQuality) {
         val current = _activePlayback.value ?: return
         if (!current.channel.isJioChannel) return
+        val s = settingsStore.current
+        val effectiveQuality = com.jiom3u.app.data.DataUsagePolicy.resolveJioQualityForMax(
+            preferred = quality,
+            preferMaxVideoQuality = s.preferMaxVideoQuality,
+            networkKind = networkKind.value,
+            mobileDataMaxHeight = s.mobileDataMaxHeight,
+            hdOnlyOnWifi = s.hdOnlyOnWifi
+        )
         val url = if (current.channel.drmLicenseKey.isNotBlank()) {
             val base = current.channel.streamUrl.substringBefore("?q=")
-            if (quality == JioTvQuality.AUTO) base else "$base?q=${quality.apiValue}"
+            if (effectiveQuality == JioTvQuality.AUTO) base else "$base?q=${effectiveQuality.apiValue}"
         } else {
-            repository.buildJioLiveUrl(settingsStore.effectiveJioBaseUrl(), current.channel.jioChannelId, quality)
+            repository.buildJioLiveUrl(settingsStore.effectiveJioBaseUrl(), current.channel.jioChannelId, effectiveQuality)
         }
         _activePlayback.value = current.copy(
             overrideUrl = url,
-            quality = quality,
+            quality = effectiveQuality,
             catchupTitle = null,
             catchupPosterUrl = null,
             overrideDrmLicenseUrl = null,

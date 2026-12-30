@@ -81,10 +81,13 @@ fun PlayerScreen(
     playback: ActivePlayback,
     playerState: SharedPlayerState,
     channels: List<Channel>,
+    swipeChannels: List<Channel> = channels,
     drawerChannels: List<Channel>,
     previousChannel: Channel?,
     selectedLanguage: String,
     onSelectLanguage: (String) -> Unit,
+    drawerCategory: String,
+    onSelectDrawerCategory: (String) -> Unit,
     currentProgram: EpgProgram?,
     nextProgram: EpgProgram?,
     nowPlayingLookup: (Channel) -> EpgProgram?,
@@ -115,9 +118,8 @@ fun PlayerScreen(
     var showControls by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var showChannelDrawer by remember { mutableStateOf(false) }
-    // Owned by the player screen so the user's category choice survives drawer dismissal
-    // and channel switches (never auto-jumps to the selected channel's group).
-    var drawerCategory by remember { mutableStateOf("All") }
+    // drawerCategory is hoisted (ViewModel) so swipe/next-prev uses the same category
+    // the user selected in this drawer, not the global Live TV filter.
     var showResolutionMenu by remember { mutableStateOf(false) }
     var showAudioMenu by remember { mutableStateOf(false) }
     var aspectRatio by remember { mutableStateOf(defaultAspectRatio) }
@@ -170,13 +172,14 @@ fun PlayerScreen(
 
     val channel = playback.channel
 
-    // Neighbor channel previews for swipe
-    val currentIndex = remember(channel.id, channels) { channels.indexOfFirst { it.id == channel.id } }
-    val nextChannelPreview = remember(currentIndex, channels) {
-        if (channels.size > 1 && currentIndex >= 0) channels[(currentIndex + 1) % channels.size] else null
+    // Neighbor channel previews for swipe; they follow the drawer's
+    // category+language pool (same pool playAdjacentChannel uses).
+    val currentIndex = remember(channel.id, swipeChannels) { swipeChannels.indexOfFirst { it.id == channel.id } }
+    val nextChannelPreview = remember(currentIndex, swipeChannels) {
+        if (swipeChannels.size > 1 && currentIndex >= 0) swipeChannels[(currentIndex + 1) % swipeChannels.size] else null
     }
-    val prevChannelPreview = remember(currentIndex, channels) {
-        if (channels.size > 1 && currentIndex >= 0) channels[(currentIndex - 1 + channels.size) % channels.size] else null
+    val prevChannelPreview = remember(currentIndex, swipeChannels) {
+        if (swipeChannels.size > 1 && currentIndex >= 0) swipeChannels[(currentIndex - 1 + swipeChannels.size) % swipeChannels.size] else null
     }
 
     // Enter immersive landscape when main player opens, restore system bars & portrait on minimize
@@ -525,8 +528,8 @@ fun PlayerScreen(
         ChannelInfoBanner(
             visible = showInfoBanner && !showControls && !isInPipMode && !showChannelDrawer,
             channel = channel,
-            channelNumber = remember(channel.id, channels) {
-                val idx = channels.indexOfFirst { it.id == channel.id }
+            channelNumber = remember(channel.id, swipeChannels) {
+                val idx = swipeChannels.indexOfFirst { it.id == channel.id }
                 if (idx >= 0) idx + 1 else 0
             },
             playback = playback,
@@ -540,7 +543,7 @@ fun PlayerScreen(
                 channels = drawerChannels.ifEmpty { channels },
                 currentChannel = channel,
                 selectedCategory = drawerCategory,
-                onSelectCategory = { drawerCategory = it },
+                onSelectCategory = onSelectDrawerCategory,
                 selectedLanguage = selectedLanguage,
                 onSelectLanguage = onSelectLanguage,
                 timeFmt = timeFmt,
