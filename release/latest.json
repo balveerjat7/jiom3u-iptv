@@ -1,18 +1,18 @@
 {
-  "versionName": "1.26.0",
-  "versionCode": 36,
-  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.26.0/JioM3U-IPTV-v1.26.0.apk",
-  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.26.0",
-  "sizeBytes": 18517426,
-  "notes": "v1.26.0: Fixed Jio catch-up DRM/HTTP 400, infinite retries, EPG memory spikes and log flooding; drawer category stays put, favorites turn red instantly, faster channel switching, always fetches latest JioTV Go binaries, refined icon and splash.",
+  "versionName": "1.27.0",
+  "versionCode": 37,
+  "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.27.0/JioM3U-IPTV-v1.27.0.apk",
+  "releaseUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/tag/v1.27.0",
+  "sizeBytes": 18546854,
+  "notes": "v1.27.0",
   "abiApks": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.26.0/JioM3U-IPTV-v1.26.0-arm64-v8a.apk",
-      "sizeBytes": 11228333
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.27.0/JioM3U-IPTV-v1.27.0-arm64-v8a.apk",
+      "sizeBytes": 11257761
     },
     "armeabi-v7a": {
-      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.26.0/JioM3U-IPTV-v1.26.0-armeabi-v7a.apk",
-      "sizeBytes": 11547045
+      "apkUrl": "https://github.com/balveerjat7/jiom3u-iptv/releases/download/v1.27.0/JioM3U-IPTV-v1.27.0-armeabi-v7a.apk",
+      "sizeBytes": 11576473
     }
   }
 }
