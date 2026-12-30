@@ -183,19 +183,45 @@ fun HomeMiniPlayer(
             )
         }
 
-        if (playerState.errorText != null) {
+        if (playerState.errorText != null && switchBannerChannel == null) {
             Row(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.Black.copy(alpha = 0.78f))
-                    .clickable { playerState.retry() }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.align(Alignment.Center),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(Icons.Default.Refresh, contentDescription = "Retry", tint = AccentCyan, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Retry stream", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                IconButton(
+                    onClick = { onSwipeChannel(-1) },
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                ) {
+                    Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xE00B1018))
+                        .border(1.dp, AccentCyan.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                        .clickable { playerState.retry() }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Retry", tint = AccentCyan, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Retry stream", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                IconButton(
+                    onClick = { onSwipeChannel(+1) },
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                ) {
+                    Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(20.dp))
+                }
             }
         }
 
@@ -236,13 +262,17 @@ fun HomeMiniPlayer(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
                             .background(if (playback.catchupTitle != null) AccentCyan else AccentLive)
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             if (playback.catchupTitle != null) "CATCH-UP" else "LIVE",
                             color = if (playback.catchupTitle != null) Color.Black else Color.White,
                             fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold
+                            lineHeight = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     if (!playerState.activeDataLimitLabel.isNullOrBlank() && !playerState.isAudioOnly) {
@@ -298,34 +328,48 @@ fun HomeMiniPlayer(
                     }
                 }
 
-                // Center mini controls
-                Row(
-                    modifier = Modifier.align(Alignment.Center),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(18.dp)
-                ) {
-                    IconButton(
-                        onClick = { onSwipeChannel(-1) },
-                        modifier = Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                // Center mini controls (hidden while error retry, switch banner, or spinner is shown)
+                if (playerState.errorText == null && switchBannerChannel == null && !playerState.isBuffering) {
+                    Row(
+                        modifier = Modifier.align(Alignment.Center),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
-                        Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(22.dp))
-                    }
-                    IconButton(
-                        onClick = { playerState.togglePlayPause() },
-                        modifier = Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.65f))
-                    ) {
-                        Icon(
-                            if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = "Play/Pause",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onSwipeChannel(+1) },
-                        modifier = Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
-                    ) {
-                        Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(22.dp))
+                        IconButton(
+                            onClick = { onSwipeChannel(-1) },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.52f))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                        ) {
+                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(22.dp))
+                        }
+                        IconButton(
+                            onClick = { playerState.togglePlayPause() },
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.62f))
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        ) {
+                            Icon(
+                                if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = "Play/Pause",
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onSwipeChannel(+1) },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.52f))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                        ) {
+                            Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(22.dp))
+                        }
                     }
                 }
 

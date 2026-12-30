@@ -526,7 +526,7 @@ fun PlayerScreen(
             onCycleAspectRatio = ::cycleAspectRatio,
             onEnterPip = onEnterPip,
             onUnhideChannel = onUnhideChannel,
-            suppressCenterControls = hudLabel != null || hudPreviewChannel != null || (channelSwipeToast != null && !showControls)
+            suppressCenterControls = hudLabel != null || hudPreviewChannel != null || playerState.errorText != null || (channelSwipeToast != null && !showControls)
         )
 
         ChannelInfoBanner(
