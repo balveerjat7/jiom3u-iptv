@@ -85,7 +85,8 @@ class JioTvServerManager(
         com.jiom3u.app.data.AppLogger.info("JioGo", "Restarting JioTV Go server (user/settings request)")
         stopEmbeddedProcess()
         restartJob = scope.launch {
-            delay(400)
+            // Give the old process time to release the port before binding again.
+            waitForPortRelease(settingsStore.effectiveJioBaseUrl(), attempts = 10, delayMs = 250)
             if (settingsStore.current.jioUseRemoteServer) {
                 checkRemoteHealth()
             } else {
@@ -102,8 +103,10 @@ class JioTvServerManager(
             checkRemoteHealth()
             return
         }
+        val ownProcessAlive = process?.isAlive == true
+
         // Keep an already-alive process running whether STARTING or RUNNING so we never kill it mid-request.
-        if (process?.isAlive == true &&
+        if (ownProcessAlive &&
             (_status.value.state == ServerRunState.STARTING || _status.value.state == ServerRunState.RUNNING)
         ) {
             return
@@ -131,6 +134,23 @@ class JioTvServerManager(
 
         scope.launch {
             try {
+                // Port is serving something but we don't own a live process for it.
+                // Don't claim it's "ready" and don't start a duplicate that will fail to bind.
+                val portReachable = probeServer(baseUrl)
+                if (process?.isAlive != true && portReachable) {
+                    val msg = "Port ${s.jioPort} is already in use by another JioTV Go process. Stop the old server/app process and try again."
+                    appendLog(msg)
+                    updateStatus {
+                        it.copy(
+                            state = ServerRunState.ERROR,
+                            isRemoteMode = false,
+                            baseUrl = baseUrl,
+                            isLoggedIn = checkLocalCredentialsFile(),
+                            errorMessage = msg
+                        )
+                    }
+                    return@launch
+                }
                 // Ensure binary is executable on devices where permissions might vary
                 if (!bin.canExecute()) {
                     bin.setExecutable(true, false)
@@ -182,20 +202,33 @@ class JioTvServerManager(
                     val exitCode = runCatching { proc.exitValue() }.getOrNull()
                     if (process === proc) {
                         appendLog("JioTV Go exited with code: $exitCode")
+                        // If the port is still reachable, another server owns it (orphan/foreign) — don't mark ready.
+                        val stillReachable = probeServer(baseUrl)
                         if (_status.value.state != ServerRunState.STOPPED) {
+                            val msg = when {
+                                stillReachable ->
+                                    "JioTV Go could not bind to port ${s.jioPort} (already in use). Another server is responding on that port."
+                                exitCode == 0 ->
+                                    "JioTV Go stopped before becoming ready."
+                                else ->
+                                    "JioTV Go stopped before becoming ready (exit code $exitCode)."
+                            }
                             updateStatus {
                                 it.copy(
                                     state = ServerRunState.ERROR,
-                                    errorMessage = "Server stopped (exit code $exitCode)"
+                                    isRemoteMode = false,
+                                    baseUrl = baseUrl,
+                                    isLoggedIn = checkLocalCredentialsFile(),
+                                    errorMessage = msg
                                 )
                             }
                         }
                     }
                 }
 
-                // Wait for localhost port to respond
+                // Wait for the process WE started to serve on localhost.
                 var ready = false
-                repeat(30) {
+                repeat(40) {
                     if (proc.isAlive.not()) return@repeat
                     if (probeServer(baseUrl)) {
                         ready = true
@@ -217,17 +250,49 @@ class JioTvServerManager(
                         )
                     }
                     startHealthLoop()
-                } else if (proc.isAlive) {
-                    updateStatus {
-                        it.copy(
-                            state = ServerRunState.RUNNING,
-                            isRemoteMode = false,
-                            baseUrl = baseUrl,
-                            isLoggedIn = checkLocalCredentialsFile(),
-                            errorMessage = null
-                        )
+                } else {
+                    val exitCode = runCatching { proc.exitValue() }.getOrNull()
+                    val bindConflict = recentLogContains("address already in use") || recentLogContains("failed to listen")
+                    val msg = when {
+                        bindConflict && probeServer(baseUrl) ->
+                            "Port ${s.jioPort} is already in use by another JioTV Go process. Stop the old server/app process and try again."
+                        bindConflict ->
+                            "JioTV Go could not bind to port ${s.jioPort} (address already in use)."
+                        proc.isAlive ->
+                            "JioTV Go started but is not responding on $baseUrl yet."
+                        exitCode != null ->
+                            "JioTV Go stopped before becoming ready (exit code $exitCode)."
+                        else ->
+                            "JioTV Go stopped before becoming ready."
                     }
-                    startHealthLoop()
+                    appendLog(msg)
+                    // Don't mark RUNNING when we never confirmed readiness.
+                    if (proc.isAlive && !bindConflict) {
+                        // Process is alive but not answering yet; keep STARTING with a clear message and let health loop decide.
+                        updateStatus {
+                            it.copy(
+                                state = ServerRunState.STARTING,
+                                isRemoteMode = false,
+                                baseUrl = baseUrl,
+                                isLoggedIn = checkLocalCredentialsFile(),
+                                errorMessage = msg
+                            )
+                        }
+                        startHealthLoop()
+                    } else {
+                        if (proc.isAlive && bindConflict) {
+                            runCatching { proc.destroy() }
+                        }
+                        updateStatus {
+                            it.copy(
+                                state = ServerRunState.ERROR,
+                                isRemoteMode = false,
+                                baseUrl = baseUrl,
+                                isLoggedIn = checkLocalCredentialsFile(),
+                                errorMessage = msg
+                            )
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 appendLog("Failed to start JioTV Go: ${e.message}")
@@ -321,16 +386,38 @@ class JioTvServerManager(
             while (isActive) {
                 delay(15_000)
                 if (settingsStore.current.jioUseRemoteServer) break
+                if (_status.value.state == ServerRunState.STOPPED) break
                 val baseUrl = settingsStore.effectiveJioBaseUrl()
-                val alive = process?.isAlive == true && probeServer(baseUrl)
+                val reachable = probeServer(baseUrl)
+                val ownAlive = process?.isAlive == true
                 val loggedIn = checkLocalCredentialsFile()
                 updateStatus {
-                    it.copy(
-                        state = if (alive) ServerRunState.RUNNING else ServerRunState.ERROR,
-                        isLoggedIn = loggedIn,
-                        baseUrl = baseUrl,
-                        errorMessage = if (alive) null else "Server not responding"
-                    )
+                    when {
+                        ownAlive && reachable -> it.copy(
+                            state = ServerRunState.RUNNING,
+                            isLoggedIn = loggedIn,
+                            baseUrl = baseUrl,
+                            errorMessage = null
+                        )
+                        ownAlive && !reachable -> it.copy(
+                            state = ServerRunState.STARTING,
+                            isLoggedIn = loggedIn,
+                            baseUrl = baseUrl,
+                            errorMessage = "JioTV Go is running but not responding on $baseUrl yet."
+                        )
+                        !ownAlive && reachable -> it.copy(
+                            state = ServerRunState.ERROR,
+                            isLoggedIn = loggedIn,
+                            baseUrl = baseUrl,
+                            errorMessage = "Port is in use by another JioTV Go process. Stop the old server/app process and try again."
+                        )
+                        else -> it.copy(
+                            state = ServerRunState.ERROR,
+                            isLoggedIn = loggedIn,
+                            baseUrl = baseUrl,
+                            errorMessage = it.errorMessage ?: "JioTV Go server is not responding."
+                        )
+                    }
                 }
             }
         }
@@ -346,6 +433,19 @@ class JioTvServerManager(
                 resp.code in 200..499
             }
         }.getOrDefault(false)
+    }
+
+    private suspend fun waitForPortRelease(baseUrl: String, attempts: Int, delayMs: Long) {
+        repeat(attempts) {
+            if (!probeServer(baseUrl)) return
+            delay(delayMs)
+        }
+    }
+
+    @Synchronized
+    private fun recentLogContains(text: String): Boolean {
+        val needle = text.lowercase()
+        return logBuffer.any { it.lowercase().contains(needle) }
     }
 
     private fun probeRemoteLogin(baseUrl: String): Boolean {
