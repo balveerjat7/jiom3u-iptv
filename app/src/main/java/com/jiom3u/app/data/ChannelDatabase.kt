@@ -607,8 +607,8 @@ class ChannelDatabase(context: Context) :
 
     fun getUpcomingProgramsMap(
         nowMs: Long = System.currentTimeMillis(),
-        horizonHours: Int = 48,
-        lookbackHours: Int = com.jiom3u.app.model.EpgCatchupPolicy.DEFAULT_LOOKBACK_HOURS
+        horizonHours: Int = 24,
+        lookbackHours: Int = 12
     ): Map<String, List<EpgProgram>> {
         val windowStart = nowMs - lookbackHours * 3600_000L
         val windowEnd = nowMs + horizonHours * 3600_000L

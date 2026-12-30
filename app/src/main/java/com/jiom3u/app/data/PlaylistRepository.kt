@@ -410,13 +410,13 @@ class PlaylistRepository(
 
     suspend fun togglePlaylistEnabled(playlist: Playlist, enabled: Boolean) = withContext(Dispatchers.IO) {
         db.upsertPlaylist(playlist.copy(enabled = enabled))
-        refreshFlows()
+        refreshChannelsOnly()
     }
 
     suspend fun deletePlaylist(playlistId: String) = withContext(Dispatchers.IO) {
         if (playlistId == JIO_PLAYLIST_ID) return@withContext
         db.deletePlaylist(playlistId)
-        refreshFlows()
+        refreshChannelsOnly()
     }
 
     suspend fun syncXmltvEpg(epgUrl: String): Result<Int> = withContext(Dispatchers.IO) {
@@ -772,7 +772,7 @@ class PlaylistRepository(
         val nextFavorite = desiredFavorite ?: !edit.isFavorite
         updateFavoriteInMemory(channel.id, nextFavorite)
         db.saveEdit(edit.copy(isFavorite = nextFavorite))
-        refreshFlows()
+        refreshChannelsOnly()
     }
 
     suspend fun updateChannelCustom(
@@ -791,14 +791,14 @@ class PlaylistRepository(
                 isProtected = isProtected
             )
         )
-        refreshFlows()
+        refreshChannelsOnly()
     }
 
     suspend fun pinChannelToTop(channel: Channel) = withContext(Dispatchers.IO) {
         val edit = db.getEdit(channel.id)
         val nextSort = db.getMinCustomSortOrder() - 1
         db.saveEdit(edit.copy(customSortOrder = nextSort))
-        refreshFlows()
+        refreshChannelsOnly()
     }
 
     fun updateHiddenInMemory(channelId: String, isHidden: Boolean) {
@@ -817,7 +817,7 @@ class PlaylistRepository(
         updateHiddenInMemory(channel.id, hidden)
         val edit = db.getEdit(channel.id)
         db.saveEdit(edit.copy(isHidden = hidden))
-        refreshFlows()
+        refreshChannelsOnly()
     }
 
     suspend fun hideChannels(channels: List<Channel>) = withContext(Dispatchers.IO) {
@@ -829,7 +829,7 @@ class PlaylistRepository(
                 db.saveEdit(edit.copy(isHidden = true))
             }
         }
-        refreshFlows()
+        refreshChannelsOnly()
     }
 
     suspend fun unhideChannels(channels: List<Channel>) = withContext(Dispatchers.IO) {
@@ -841,7 +841,7 @@ class PlaylistRepository(
                 db.saveEdit(edit.copy(isHidden = false))
             }
         }
-        refreshFlows()
+        refreshChannelsOnly()
     }
 
     suspend fun markPlayed(channel: Channel) = withContext(Dispatchers.IO) {
@@ -857,7 +857,7 @@ class PlaylistRepository(
 
     suspend fun resetAllChannelEdits() = withContext(Dispatchers.IO) {
         db.clearAllEdits()
-        refreshFlows()
+        refreshChannelsOnly()
     }
 
     suspend fun getBackupSnapshot(): Pair<List<Playlist>, List<ChannelEdit>> = withContext(Dispatchers.IO) {
@@ -908,20 +908,26 @@ class PlaylistRepository(
         refreshEpgMapsSafe()
     }
 
+    private fun refreshChannelsOnly() {
+        _playlists.value = db.getPlaylists()
+        _channels.value = db.getAllChannelsWithEdits()
+    }
+
     private suspend fun refreshEpgMapsSafe() {
         epgMapsMutex.withLock {
-            _nowPlaying.value = db.getNowPlayingMap()
-            _nextPlaying.value = db.getNextProgramMap()
-            _upcomingEpg.value = db.getUpcomingProgramsMap()
+            try {
+                _nowPlaying.value = db.getNowPlayingMap()
+                _nextPlaying.value = db.getNextProgramMap()
+                _upcomingEpg.value = db.getUpcomingProgramsMap()
+            } catch (oom: OutOfMemoryError) {
+                AppLogger.warn("EPG", "Skipped EPG map reload due to memory pressure: ${oom.message}")
+            }
         }
     }
 
-    private fun refreshFlows() {
-        _playlists.value = db.getPlaylists()
-        _channels.value = db.getAllChannelsWithEdits()
-        _nowPlaying.value = db.getNowPlayingMap()
-        _nextPlaying.value = db.getNextProgramMap()
-        _upcomingEpg.value = db.getUpcomingProgramsMap()
+    private suspend fun refreshFlows() {
+        refreshChannelsOnly()
+        refreshEpgMapsSafe()
     }
 
     private fun downloadText(url: String): String {

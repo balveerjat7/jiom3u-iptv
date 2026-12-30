@@ -188,12 +188,17 @@ class JioTvServerManager(
 
                 val proc = pb.start()
                 process = proc
+                val sawBindConflictThisLaunch = java.util.concurrent.atomic.AtomicBoolean(false)
 
                 logJob = scope.launch {
                     try {
                         BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
                             while (isActive) {
                                 val line = reader.readLine() ?: break
+                                val lower = line.lowercase()
+                                if (lower.contains("address already in use") || lower.contains("failed to listen")) {
+                                    sawBindConflictThisLaunch.set(true)
+                                }
                                 appendLog(line)
                             }
                         }
@@ -252,7 +257,7 @@ class JioTvServerManager(
                     startHealthLoop()
                 } else {
                     val exitCode = runCatching { proc.exitValue() }.getOrNull()
-                    val bindConflict = recentLogContains("address already in use") || recentLogContains("failed to listen")
+                    val bindConflict = sawBindConflictThisLaunch.get()
                     val msg = when {
                         bindConflict && probeServer(baseUrl) ->
                             "Port ${s.jioPort} is already in use by another JioTV Go process. Stop the old server/app process and try again."
@@ -440,12 +445,6 @@ class JioTvServerManager(
             if (!probeServer(baseUrl)) return
             delay(delayMs)
         }
-    }
-
-    @Synchronized
-    private fun recentLogContains(text: String): Boolean {
-        val needle = text.lowercase()
-        return logBuffer.any { it.lowercase().contains(needle) }
     }
 
     private fun probeRemoteLogin(baseUrl: String): Boolean {
