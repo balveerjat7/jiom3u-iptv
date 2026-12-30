@@ -509,51 +509,6 @@ internal fun PlayerControlsOverlay(
                     }
                 }
 
-                // Center Prev / Play-Pause / Next (hidden while a gesture HUD or switch banner is shown)
-                if (!suppressCenterControls) {
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(32.dp)
-                    ) {
-                        IconButton(
-                            onClick = { onSwipeChannel(-1) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.48f))
-                                .border(0.9.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                        ) {
-                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous channel", tint = Color.White, modifier = Modifier.size(26.dp))
-                        }
-                        IconButton(
-                            onClick = { playerState.togglePlayPause() },
-                            modifier = Modifier
-                                .size(66.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.56f))
-                                .border(1.2.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                        ) {
-                            Icon(
-                                if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = "Play/Pause",
-                                tint = Color.White,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = { onSwipeChannel(+1) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.48f))
-                                .border(0.9.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                        ) {
-                            Icon(Icons.Default.SkipNext, contentDescription = "Next channel", tint = Color.White, modifier = Modifier.size(26.dp))
-                        }
-                    }
-                }
-
                 // Bottom Bar + Live Guide
                 Column(
                     modifier = Modifier

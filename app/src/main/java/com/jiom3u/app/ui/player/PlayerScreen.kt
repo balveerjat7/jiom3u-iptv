@@ -25,7 +25,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -239,10 +245,19 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(showControls, showChannelDrawer, showResolutionMenu, showAudioMenu, isLocked) {
-        if (showControls && !showChannelDrawer && !showResolutionMenu && !showAudioMenu) {
-            delay(4800)
+    var tapPlayPauseFlash by remember { mutableStateOf<Boolean?>(null) } // true=playing, false=paused
+
+    LaunchedEffect(showControls, showChannelDrawer, showResolutionMenu, showAudioMenu, isLocked, playerState.isPlaying) {
+        if (showControls && playerState.isPlaying && !showChannelDrawer && !showResolutionMenu && !showAudioMenu) {
+            delay(4200)
             showControls = false
+        }
+    }
+
+    LaunchedEffect(tapPlayPauseFlash) {
+        if (tapPlayPauseFlash != null) {
+            delay(650)
+            tapPlayPauseFlash = null
         }
     }
 
@@ -292,7 +307,16 @@ fun PlayerScreen(
             .background(Color.Black)
             .pointerInput(isLocked) {
                 detectTapGestures(
-                    onTap = { showControls = !showControls },
+                    onTap = {
+                        if (isLocked) {
+                            showControls = !showControls
+                        } else {
+                            val willPlay = !playerState.exoPlayer.isPlaying
+                            playerState.togglePlayPause()
+                            tapPlayPauseFlash = willPlay
+                            showControls = true
+                        }
+                    },
                     onDoubleTap = { if (!isLocked) cycleAspectRatio() }
                 )
             }
@@ -500,6 +524,29 @@ fun PlayerScreen(
             isInPipMode = isInPipMode,
             controlsVisible = showControls
         )
+
+        AnimatedVisibility(
+            visible = tapPlayPauseFlash != null && !isInPipMode,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xD90B1018))
+                    .border(1.dp, AccentCyan.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (tapPlayPauseFlash == true) Icons.Default.PlayArrow else Icons.Default.Pause,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(36.dp)
+                )
+            }
+        }
 
         PlayerControlsOverlay(
             visible = showControls && !isInPipMode,

@@ -31,8 +31,11 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
@@ -61,6 +64,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,9 +73,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.jiom3u.app.model.EpgProgram
+import com.jiom3u.app.model.JioTvQuality
 import com.jiom3u.app.ui.ActivePlayback
 import com.jiom3u.app.ui.theme.AccentAmber
 import com.jiom3u.app.ui.theme.AccentCyan
+import com.jiom3u.app.ui.theme.AccentIndigo
 import com.jiom3u.app.ui.theme.AccentLive
 import com.jiom3u.app.ui.theme.BgCard
 import com.jiom3u.app.ui.theme.BorderSubtle
@@ -92,13 +98,17 @@ fun HomeMiniPlayer(
     onSwipeChannel: (Int) -> Unit,
     onEnterPip: () -> Unit = {},
     onUnhideChannel: (com.jiom3u.app.model.Channel) -> Unit = {},
+    onToggleFavorite: (com.jiom3u.app.model.Channel) -> Unit = {},
+    onSwitchQuality: (JioTvQuality) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showControls by remember { mutableStateOf(true) }
     var showAudioMenu by remember { mutableStateOf(false) }
+    var showResolutionMenu by remember { mutableStateOf(false) }
     var dragDx by remember { mutableFloatStateOf(0f) }
     var lastChannelId by remember { mutableStateOf(playback.channel.id) }
     var switchBannerChannel by remember { mutableStateOf<com.jiom3u.app.model.Channel?>(null) }
+    var tapPlayPauseFlash by remember { mutableStateOf<Boolean?>(null) }
 
     LaunchedEffect(playback.channel.id) {
         if (playback.channel.id != lastChannelId) {
@@ -109,8 +119,15 @@ fun HomeMiniPlayer(
         }
     }
 
-    LaunchedEffect(showControls, showAudioMenu, playback.channel.id) {
-        if (showControls && !showAudioMenu) {
+    LaunchedEffect(tapPlayPauseFlash) {
+        if (tapPlayPauseFlash != null) {
+            delay(650)
+            tapPlayPauseFlash = null
+        }
+    }
+
+    LaunchedEffect(showControls, showAudioMenu, showResolutionMenu, playback.channel.id, playerState.isPlaying) {
+        if (showControls && playerState.isPlaying && !showAudioMenu && !showResolutionMenu) {
             delay(3800)
             showControls = false
         }
@@ -126,7 +143,12 @@ fun HomeMiniPlayer(
             .border(1.dp, AccentCyan.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
             .pointerInput(playback.channel.id) {
                 detectTapGestures(
-                    onTap = { showControls = !showControls },
+                    onTap = {
+                        val willPlay = !playerState.exoPlayer.isPlaying
+                        playerState.togglePlayPause()
+                        tapPlayPauseFlash = willPlay
+                        showControls = true
+                    },
                     onDoubleTap = { onExpand() }
                 )
             }
@@ -184,43 +206,37 @@ fun HomeMiniPlayer(
         }
 
         if (playerState.errorText != null && switchBannerChannel == null) {
-            Row(
-                modifier = Modifier.align(Alignment.Center),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 24.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xE00B1018))
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                IconButton(
-                    onClick = { onSwipeChannel(-1) },
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.62f))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                ) {
-                    Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(20.dp))
-                }
+                Text(
+                    playerState.errorText.orEmpty(),
+                    color = Color.White,
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.5.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xE00B1018))
-                        .border(1.dp, AccentCyan.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(AccentCyan)
                         .clickable { playerState.retry() }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Retry", tint = AccentCyan, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Retry stream", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-                IconButton(
-                    onClick = { onSwipeChannel(+1) },
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.62f))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                ) {
-                    Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Refresh, contentDescription = "Retry", tint = Color.Black, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Retry", color = Color.Black, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -232,6 +248,29 @@ fun HomeMiniPlayer(
                 compact = true,
                 modifier = Modifier.align(Alignment.Center)
             )
+        }
+
+        AnimatedVisibility(
+            visible = tapPlayPauseFlash != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xD90B1018))
+                    .border(1.dp, AccentCyan.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (tapPlayPauseFlash == true) Icons.Default.PlayArrow else Icons.Default.Pause,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -323,53 +362,16 @@ fun HomeMiniPlayer(
                             )
                         }
                     }
-                    IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Close player", tint = Color.White, modifier = Modifier.size(18.dp))
+                    IconButton(onClick = { onToggleFavorite(playback.channel) }, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            if (playback.channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = "Favorite",
+                            tint = if (playback.channel.isFavorite) AccentLive else Color.White,
+                            modifier = Modifier.size(17.dp)
+                        )
                     }
-                }
-
-                // Center mini controls (hidden while error retry, switch banner, or spinner is shown)
-                if (playerState.errorText == null && switchBannerChannel == null && !playerState.isBuffering) {
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(20.dp)
-                    ) {
-                        IconButton(
-                            onClick = { onSwipeChannel(-1) },
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.52f))
-                                .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                        ) {
-                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(22.dp))
-                        }
-                        IconButton(
-                            onClick = { playerState.togglePlayPause() },
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.62f))
-                                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                        ) {
-                            Icon(
-                                if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = "Play/Pause",
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = { onSwipeChannel(+1) },
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.52f))
-                                .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                        ) {
-                            Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(22.dp))
-                        }
+                    IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Close player", tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
 
@@ -508,6 +510,122 @@ fun HomeMiniPlayer(
                                     tint = if (playerState.isAudioOnly) AccentCyan else Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
+                            }
+                            // Resolution / Quality Selector (matches main player)
+                            Box {
+                                val resLabel = when {
+                                    playerState.selectedVideoId != null -> playerState.videoTracks
+                                        .firstOrNull { it.id == playerState.selectedVideoId }
+                                        ?.let { "${it.height}p" } ?: "Auto"
+                                    playerState.activeVideoHeight > 0 -> "${playerState.activeVideoHeight}p"
+                                    else -> playback.quality.label
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .clickable { showResolutionMenu = true }
+                                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.HighQuality,
+                                        contentDescription = "Resolution",
+                                        tint = AccentCyan,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        resLabel,
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showResolutionMenu,
+                                    onDismissRequest = { showResolutionMenu = false },
+                                    modifier = Modifier.background(BgCard)
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Auto (Adaptive)",
+                                                color = if (playerState.selectedVideoId == null) AccentCyan else TextPrimary,
+                                                fontSize = 13.sp
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            if (playerState.selectedVideoId == null) {
+                                                Icon(Icons.Default.Check, null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                            }
+                                        },
+                                        onClick = {
+                                            playerState.selectVideoAuto()
+                                            showResolutionMenu = false
+                                        }
+                                    )
+                                    playerState.videoTracks.forEach { vt ->
+                                        val chosen = playerState.selectedVideoId == vt.id
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    vt.label,
+                                                    color = if (chosen) AccentCyan else TextPrimary,
+                                                    fontSize = 13.sp
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (chosen) {
+                                                    Icon(Icons.Default.Check, null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                                }
+                                            },
+                                            onClick = {
+                                                playerState.selectVideo(vt)
+                                                showResolutionMenu = false
+                                            }
+                                        )
+                                    }
+                                    if (playback.channel.isJioChannel) {
+                                        HorizontalDivider(color = BorderSubtle)
+                                        DropdownMenuItem(
+                                            enabled = false,
+                                            text = {
+                                                Text(
+                                                    "JioTV Server Stream",
+                                                    color = AccentIndigo,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            },
+                                            onClick = {}
+                                        )
+                                        JioTvQuality.entries.forEach { q ->
+                                            val chosen = playback.quality == q
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        q.label,
+                                                        color = if (chosen) AccentCyan else TextPrimary,
+                                                        fontSize = 13.sp
+                                                    )
+                                                },
+                                                trailingIcon = {
+                                                    if (chosen) {
+                                                        Icon(Icons.Default.Check, null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                                    }
+                                                },
+                                                onClick = {
+                                                    playerState.selectedVideoId = null
+                                                    showResolutionMenu = false
+                                                    onSwitchQuality(q)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
 

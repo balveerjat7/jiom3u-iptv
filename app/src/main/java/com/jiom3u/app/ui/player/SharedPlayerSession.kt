@@ -684,15 +684,20 @@ fun rememberSharedPlayerState(
 
             override fun onPlayerError(error: PlaybackException) {
                 val msg = error.message ?: "Playback error (${error.errorCodeName})"
+                val httpStatus = generateSequence(error.cause) { it.cause }
+                    .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+                    .firstOrNull()
+                    ?.responseCode
                 com.jiom3u.app.data.AppLogger.error(
                     "Player",
-                    "Ch='${currentListenerChannelName}' code=${error.errorCodeName} catchup=$currentListenerIsCatchup msg=$msg"
+                    "Ch='${currentListenerChannelName}' code=${error.errorCodeName} http=${httpStatus ?: "-"} catchup=$currentListenerIsCatchup msg=$msg"
                 )
                 state.lastErrorCodeName = error.errorCodeName
                 state.errorText = StreamFormatResolver.friendlyPlaybackError(
                     errorCodeName = error.errorCodeName,
                     rawMessage = msg,
-                    isCatchup = currentListenerIsCatchup
+                    isCatchup = currentListenerIsCatchup,
+                    httpStatusCode = httpStatus
                 )
                 state.isBuffering = false
             }

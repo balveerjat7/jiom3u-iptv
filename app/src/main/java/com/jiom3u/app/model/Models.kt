@@ -108,7 +108,7 @@ data class JioTvServerStatus(
 
 @Serializable
 enum class AppThemeMode(val label: String, val subtitle: String) {
-    SYSTEM("System", "Follow phone"),
+    SYSTEM("System", "Auto match"),
     LIGHT("Light", "Bright clean"),
     DUSK("Dusk", "Soft twilight"),
     DARK("Dark", "Deep slate"),
@@ -264,18 +264,62 @@ object StreamFormatResolver {
     fun friendlyPlaybackError(
         errorCodeName: String,
         rawMessage: String?,
-        isCatchup: Boolean
+        isCatchup: Boolean,
+        httpStatusCode: Int? = null
     ): String {
+        val raw = rawMessage.orEmpty()
+        val combined = "$errorCodeName $raw"
+        val code = httpStatusCode ?: when {
+            combined.contains("54113") -> 54113
+            Regex("""\b401\b""").containsMatchIn(raw) -> 401
+            Regex("""\b403\b""").containsMatchIn(raw) -> 403
+            Regex("""\b404\b""").containsMatchIn(raw) -> 404
+            Regex("""\b429\b""").containsMatchIn(raw) -> 429
+            Regex("""\b500\b""").containsMatchIn(raw) -> 500
+            Regex("""\b502\b""").containsMatchIn(raw) -> 502
+            Regex("""\b503\b""").containsMatchIn(raw) -> 503
+            Regex("""\b504\b""").containsMatchIn(raw) -> 504
+            else -> null
+        }
+
         if (isCatchup) {
-            return when (errorCodeName) {
-                "ERROR_CODE_IO_BAD_HTTP_STATUS" ->
+            return when {
+                code == 403 || code == 401 -> "Catch-up access denied. Please re-login to JioTV."
+                code == 404 || errorCodeName == "ERROR_CODE_IO_BAD_HTTP_STATUS" ->
                     "Catch-up is not available for this show on JioTV."
-                "ERROR_CODE_PARSING_MANIFEST_MALFORMED" ->
-                    "Could not parse catch-up stream manifest."
-                else -> rawMessage ?: "Catch-up playback error ($errorCodeName)"
+                code == 503 || code == 502 || code == 504 || code == 500 ->
+                    "Catch-up server is busy right now. Try again shortly."
+                errorCodeName == "ERROR_CODE_PARSING_MANIFEST_MALFORMED" ->
+                    "Could not load this catch-up stream."
+                errorCodeName == "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED" ->
+                    "No internet connection. Check your network."
+                errorCodeName == "ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT" ->
+                    "Connection timed out. Please retry."
+                else -> "Catch-up unavailable right now. Please retry."
             }
         }
-        return rawMessage ?: "Playback error ($errorCodeName)"
+
+        return when {
+            code == 54113 -> "Channel server is temporarily down. Try again later."
+            code == 401 || code == 403 -> "Access denied. Re-login to JioTV or channel may be geo-blocked."
+            code == 404 -> "Channel stream not found or moved."
+            code == 429 -> "Too many requests. Wait a moment and retry."
+            code == 500 || code == 502 || code == 503 || code == 504 ->
+                "Server is busy or down ($code). Try again shortly."
+            errorCodeName == "ERROR_CODE_IO_BAD_HTTP_STATUS" ->
+                "Channel stream could not be reached. Please retry."
+            errorCodeName == "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED" ->
+                "No internet connection. Check your network."
+            errorCodeName == "ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT" ->
+                "Connection timed out. Please retry."
+            errorCodeName.startsWith("ERROR_CODE_DRM_") ->
+                "DRM license error. Re-login or try another channel."
+            errorCodeName.startsWith("ERROR_CODE_PARSING_") ->
+                "Stream format not supported or unavailable."
+            errorCodeName.startsWith("ERROR_CODE_DECODER_") ->
+                "Video decoder error. Try lowering quality."
+            else -> "Unable to play this channel right now."
+        }
     }
 }
 

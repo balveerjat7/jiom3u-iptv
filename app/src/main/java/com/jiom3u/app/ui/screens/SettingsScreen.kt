@@ -32,16 +32,24 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DataSaverOn
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +58,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -215,13 +224,35 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Settings", style = MaterialTheme.typography.headlineSmall)
-            Text("Theme, JioTV Go server, player behavior, and security", style = MaterialTheme.typography.bodySmall)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                    Text("Theme, JioTV Go server, player behavior & security", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AccentCyan.copy(alpha = 0.14f))
+                        .border(0.8.dp, AccentCyan.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        "v${BuildConfig.VERSION_NAME}",
+                        color = AccentCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
         // Appearance & Material You Theme Picker
         item {
-            SectionCard("Appearance & Theme (Material You)") {
+            SectionCard("Appearance & Theme", icon = Icons.Default.Palette) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -303,7 +334,7 @@ fun SettingsScreen(
 
         // JioTV Go Server Section
         item {
-            SectionCard("JioTV Go Server") {
+            SectionCard("JioTV Go Server", icon = Icons.Default.Dns) {
                 SwitchRow(
                     title = "Auto-start embedded server",
                     subtitle = "Runs JioTV Go automatically when app opens",
@@ -450,19 +481,20 @@ fun SettingsScreen(
 
         // Playback Section
         item {
-            SectionCard("Playback") {
-                Text("Default Aspect Ratio", color = TextSecondary, fontSize = 12.sp)
+            SectionCard("Playback", icon = Icons.Default.PlayCircle) {
+                Text("Default Aspect Ratio", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AspectRatioMode.entries.forEach { mode ->
                         FilterChip(
                             selected = settings.defaultAspectRatio == mode,
                             onClick = { onUpdateSettings { it.copy(defaultAspectRatio = mode) } },
-                            label = { Text(mode.label, fontSize = 12.sp) }
+                            label = { Text(mode.label, fontSize = 12.sp) },
+                            colors = settingsChipColors()
                         )
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text("Default Audio Language", color = TextSecondary, fontSize = 12.sp)
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+                Text("Default Audio Language", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 Text(
                     "Auto-selects this track on multi-audio channels when available",
                     color = TextMuted,
@@ -473,10 +505,12 @@ fun SettingsScreen(
                         FilterChip(
                             selected = settings.defaultAudioLanguage.equals(opt.code, ignoreCase = true),
                             onClick = { onUpdateSettings { it.copy(defaultAudioLanguage = opt.code) } },
-                            label = { Text(opt.label, fontSize = 12.sp) }
+                            label = { Text(opt.label, fontSize = 12.sp) },
+                            colors = settingsChipColors()
                         )
                     }
                 }
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
                 SwitchRow(
                     title = "Auto-reconnect on error",
                     subtitle = "Automatically retries dropped live streams",
@@ -489,20 +523,23 @@ fun SettingsScreen(
                     checked = settings.autoResumeLastChannel,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(autoResumeLastChannel = v) } }
                 )
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
                 OutlinedTextField(
                     value = uaDraft,
                     onValueChange = { uaDraft = it },
                     label = { Text("Custom User-Agent (optional)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedButton(
                     onClick = { onUpdateSettings { it.copy(customUserAgent = uaDraft.trim()) } },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Save User-Agent") }
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                ) { Text("Save User-Agent", color = AccentCyan, fontWeight = FontWeight.SemiBold) }
                 if (watchHabitSummary.isNotBlank()) {
-                    HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f))
-                    Text("Discover Watch Habits", color = TextSecondary, fontSize = 12.sp)
+                    HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+                    Text("Discover Watch Habits", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Text(
                         "$watchHabitSummary (auto-decays in 7 days, capped & cleaned automatically)",
                         color = TextMuted,
@@ -510,8 +547,9 @@ fun SettingsScreen(
                     )
                     OutlinedButton(
                         onClick = onClearWatchHabits,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Clear Watch Habits") }
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(42.dp)
+                    ) { Text("Clear Watch Habits", color = TextSecondary, fontWeight = FontWeight.Medium) }
                 }
             }
         }
@@ -528,36 +566,46 @@ fun SettingsScreen(
                 com.jiom3u.app.data.NetworkKind.MOBILE -> "On Mobile Data"
                 com.jiom3u.app.data.NetworkKind.OTHER -> "Network status unknown"
             }
-            SectionCard("Data Usage Control") {
-                Text(
-                    if (activeLimit != null) "$netLabel • $activeLimit" else "$netLabel • Full quality",
-                    color = if (activeLimit != null) AccentAmber else AccentGreen,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium
-                )
+            SectionCard("Data Usage Control", icon = Icons.Default.DataSaverOn) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background((if (activeLimit != null) AccentAmber else AccentGreen).copy(alpha = 0.14f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        if (activeLimit != null) "$netLabel • $activeLimit" else "$netLabel • Full quality",
+                        color = if (activeLimit != null) AccentAmber else AccentGreen,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
                 SwitchRow(
                     title = "HD only on Wi-Fi",
                     subtitle = "Automatically limits streams to 480p while on mobile data",
                     checked = settings.hdOnlyOnWifi,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(hdOnlyOnWifi = v) } }
                 )
-                Text("Mobile data quality limit", color = TextSecondary, fontSize = 12.sp)
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+                Text("Mobile data quality limit", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0 to "No limit", 720 to "720p", 480 to "480p", 360 to "360p").forEach { (h, label) ->
                         FilterChip(
                             selected = settings.mobileDataMaxHeight == h,
                             onClick = { onUpdateSettings { it.copy(mobileDataMaxHeight = h) } },
-                            label = { Text(label, fontSize = 11.5.sp) }
+                            label = { Text(label, fontSize = 11.5.sp) },
+                            colors = settingsChipColors()
                         )
                     }
                 }
-                Text("Default JioTV Quality", color = TextSecondary, fontSize = 12.sp)
+                Text("Default JioTV Quality", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(JioTvQuality.entries) { q ->
                         FilterChip(
                             selected = settings.jioDefaultQuality == q,
                             onClick = { onUpdateSettings { it.copy(jioDefaultQuality = q) } },
-                            label = { Text(q.label, fontSize = 12.sp) }
+                            label = { Text(q.label, fontSize = 12.sp) },
+                            colors = settingsChipColors()
                         )
                     }
                 }
@@ -566,7 +614,7 @@ fun SettingsScreen(
 
         // Free Playlist EPG Section
         item {
-            SectionCard("Free Playlist EPG (Guide)") {
+            SectionCard("Free Playlist EPG (Guide)", icon = Icons.Default.CalendarMonth) {
                 SwitchRow(
                     title = "Enable Free TV EPG",
                     subtitle = "India uses mitthu786/tvepg (+ epgshare01 fallback); other countries use each playlist's url-tvg header",
@@ -579,21 +627,24 @@ fun SettingsScreen(
                     label = { Text("Custom Free EPG URL (optional)") },
                     placeholder = { Text("https://.../epg.xml.gz") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { onUpdateSettings { it.copy(customFreeEpgUrl = freeEpgUrlDraft.trim()) } },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Save URL") }
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(42.dp)
+                    ) { Text("Save URL", color = AccentCyan, fontWeight = FontWeight.SemiBold) }
                     Button(
                         onClick = {
                             onUpdateSettings { it.copy(customFreeEpgUrl = freeEpgUrlDraft.trim()) }
                             onSyncFreeEpg()
                         },
                         enabled = settings.freeEpgEnabled,
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AccentCyan),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).height(42.dp)
                     ) { Text("Sync EPG", color = OnAccent, fontWeight = FontWeight.Bold) }
                 }
             }
@@ -601,7 +652,7 @@ fun SettingsScreen(
 
         if (reminders.isNotEmpty()) {
             item {
-                SectionCard("Upcoming Reminders (${reminders.size})") {
+                SectionCard("Upcoming Reminders (${reminders.size})", icon = Icons.Default.NotificationsActive) {
                     val fmt = remember {
                         java.text.SimpleDateFormat("EEE h:mm a", java.util.Locale.getDefault())
                     }
@@ -629,7 +680,8 @@ fun SettingsScreen(
                     }
                     OutlinedButton(
                         onClick = onClearAllReminders,
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(42.dp)
                     ) { Text("Clear All Reminders", color = AccentLive) }
                 }
             }
@@ -637,7 +689,7 @@ fun SettingsScreen(
 
         // Backup & Restore Section
         item {
-            SectionCard("Backup & Restore") {
+            SectionCard("Backup & Restore", icon = Icons.Default.CloudDownload) {
                 Text(
                     "Save Favorites, playlists, edits, settings & reminders so switching phones is effortless. JioTV login tokens stay strictly on your device (1-time OTP login on a new phone).",
                     color = TextMuted,
@@ -1198,12 +1250,14 @@ fun SettingsScreen(
                         FilterChip(
                             selected = !restoreReplaceMode,
                             onClick = { restoreReplaceMode = false },
-                            label = { Text("Merge", fontSize = 12.sp) }
+                            label = { Text("Merge", fontSize = 12.sp) },
+                            colors = settingsChipColors()
                         )
                         FilterChip(
                             selected = restoreReplaceMode,
                             onClick = { restoreReplaceMode = true },
-                            label = { Text("Replace All", fontSize = 12.sp) }
+                            label = { Text("Replace All", fontSize = 12.sp) },
+                            colors = settingsChipColors()
                         )
                     }
                 }
@@ -1229,18 +1283,51 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
+private fun settingsChipColors() = FilterChipDefaults.filterChipColors(
+    selectedContainerColor = AccentCyan.copy(alpha = 0.2f),
+    selectedLabelColor = AccentCyan,
+    selectedLeadingIconColor = AccentCyan,
+    containerColor = BgElevated,
+    labelColor = TextSecondary
+)
+
+@Composable
+private fun SectionCard(
+    title: String,
+    icon: ImageVector? = null,
+    content: @Composable () -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(BgCard)
-            .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp))
+            .border(0.9.dp, BorderSubtle.copy(alpha = 0.72f), RoundedCornerShape(16.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(title, color = AccentCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(0.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (icon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(AccentCyan.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = AccentCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
         content()
     }
 }
@@ -1254,12 +1341,12 @@ private fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, color = if (enabled) TextPrimary else TextMuted, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = TextMuted, fontSize = 11.sp)
+            Text(subtitle, color = TextMuted, fontSize = 11.sp, lineHeight = 14.5.sp)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }

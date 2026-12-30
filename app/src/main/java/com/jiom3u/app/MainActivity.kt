@@ -343,7 +343,9 @@ class MainActivity : ComponentActivity() {
                                 onClose = { viewModel.closePlayer() },
                                 onSwipeChannel = { delta -> viewModel.playAdjacentChannel(delta) },
                                 onEnterPip = { enterPlayerPip() },
-                                onUnhideChannel = { ch -> viewModel.unhideChannel(ch) }
+                                onUnhideChannel = { ch -> viewModel.unhideChannel(ch) },
+                                onToggleFavorite = { ch -> viewModel.toggleFavorite(ch) },
+                                onSwitchQuality = { q -> viewModel.switchQuality(q) }
                             )
                         }
                     } else null

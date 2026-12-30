@@ -129,4 +129,36 @@ class StreamFormatResolverTest {
             StreamFormatResolver.friendlyPlaybackError("ERROR_CODE_IO_BAD_HTTP_STATUS", "Source error", isCatchup = true)
         )
     }
+
+    @Test
+    fun friendlyPlaybackErrorMapsHttpAndServerCodesToSimpleMessages() {
+        assertEquals(
+            "Access denied. Re-login to JioTV or channel may be geo-blocked.",
+            StreamFormatResolver.friendlyPlaybackError("ERROR_CODE_IO_BAD_HTTP_STATUS", "Source error", isCatchup = false, httpStatusCode = 403)
+        )
+        assertEquals(
+            "Server is busy or down (503). Try again shortly.",
+            StreamFormatResolver.friendlyPlaybackError("ERROR_CODE_IO_BAD_HTTP_STATUS", "HTTP 503", isCatchup = false)
+        )
+        assertEquals(
+            "Channel server is temporarily down. Try again later.",
+            StreamFormatResolver.friendlyPlaybackError("ERROR_CODE_IO_BAD_HTTP_STATUS", "Error 54113", isCatchup = false)
+        )
+        assertEquals(
+            "Channel stream not found or moved.",
+            StreamFormatResolver.friendlyPlaybackError("ERROR_CODE_IO_BAD_HTTP_STATUS", "Source error", isCatchup = false, httpStatusCode = 404)
+        )
+        assertEquals(
+            "No internet connection. Check your network.",
+            StreamFormatResolver.friendlyPlaybackError("ERROR_CODE_IO_NETWORK_CONNECTION_FAILED", "Failed to connect", isCatchup = false)
+        )
+        assertEquals(
+            "Connection timed out. Please retry.",
+            StreamFormatResolver.friendlyPlaybackError("ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT", "timeout", isCatchup = false)
+        )
+        assertEquals(
+            "DRM license error. Re-login or try another channel.",
+            StreamFormatResolver.friendlyPlaybackError("ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED", "license failed", isCatchup = false)
+        )
+    }
 }

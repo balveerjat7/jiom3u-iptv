@@ -186,6 +186,36 @@ fun HomeScreen(
                 }
             }
 
+            if (hiddenChannels.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BgCard)
+                        .border(1.dp, AccentAmber.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                        .clickable { showHiddenDialog = true }
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        Icons.Default.VisibilityOff,
+                        contentDescription = "Hidden channels (${hiddenChannels.size})",
+                        tint = AccentAmber,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        "${hiddenChannels.size}",
+                        color = AccentAmber,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Spacer(Modifier.width(2.dp))
+            }
+
             IconButton(onClick = { searchExpanded = !searchExpanded; if (!searchExpanded) onSearchChange("") }) {
                 Icon(if (searchExpanded) Icons.Default.Close else Icons.Default.Search, contentDescription = "Search", tint = TextPrimary)
             }
@@ -370,6 +400,34 @@ fun HomeScreen(
                                 }
                             )
                         }
+                        val canHideLangInMenu = selectedLanguage != "All" && channels.any {
+                            it.language.equals(selectedLanguage, ignoreCase = true)
+                        }
+                        if (canHideLangInMenu) {
+                            androidx.compose.material3.HorizontalDivider(color = BorderSubtle.copy(alpha = 0.6f))
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.VisibilityOff,
+                                        contentDescription = null,
+                                        tint = AccentAmber,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        "Hide all $selectedLanguage",
+                                        color = AccentAmber,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.5.sp
+                                    )
+                                },
+                                onClick = {
+                                    languageMenuOpen = false
+                                    confirmHideLanguage = selectedLanguage
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -393,73 +451,6 @@ fun HomeScreen(
                         tint = TextSecondary,
                         modifier = Modifier.size(16.dp)
                     )
-                }
-            }
-        }
-
-        // Compact quick-manage bar: shown only when channels are hidden or a specific language filter is active
-        val canHideLanguage = selectedLanguage != "All" && channels.any {
-            it.language.equals(selectedLanguage, ignoreCase = true)
-        }
-        if (hiddenChannels.isNotEmpty() || canHideLanguage) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (hiddenChannels.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(BgCard)
-                            .border(1.dp, AccentAmber.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                            .clickable { showHiddenDialog = true }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.VisibilityOff,
-                            contentDescription = null,
-                            tint = AccentAmber,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            "Hidden (${hiddenChannels.size})",
-                            color = AccentAmber,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                }
-                if (canHideLanguage) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(BgElevated)
-                            .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
-                            .clickable { confirmHideLanguage = selectedLanguage }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.VisibilityOff,
-                            contentDescription = null,
-                            tint = TextSecondary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            "Hide $selectedLanguage",
-                            color = TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1
-                        )
-                    }
                 }
             }
         }
@@ -982,6 +973,19 @@ fun ChannelLogoBox(
     modifier: Modifier = Modifier,
     isHighlighted: Boolean = false
 ) {
+    val initials = androidx.compose.runtime.remember(channel.name) {
+        channel.name
+            .trim()
+            .split(Regex("""\s+"""))
+            .filter { it.isNotBlank() }
+            .take(2)
+            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+            .joinToString("")
+            .ifBlank { channel.name.take(2).uppercase() }
+    }
+    var showFallback by androidx.compose.runtime.remember(channel.logoUrl) {
+        mutableStateOf(channel.logoUrl.isBlank())
+    }
     Box(
         modifier = modifier
             .size(sizeDp.dp)
@@ -1002,20 +1006,27 @@ fun ChannelLogoBox(
                     .data(channel.logoUrl)
                     .size(targetPx, targetPx)
                     .precision(coil.size.Precision.INEXACT)
+                    .crossfade(true)
                     .build()
             }
             AsyncImage(
                 model = req,
                 contentDescription = channel.name,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(1.dp)
+                onLoading = { showFallback = true },
+                onSuccess = { showFallback = false },
+                onError = { showFallback = true },
+                modifier = Modifier.fillMaxSize().padding(2.dp)
             )
-        } else {
+        }
+        if (showFallback) {
             Text(
-                channel.name.take(2).uppercase(),
-                color = AccentCyan,
+                initials,
+                color = if (isHighlighted) AccentCyan else TextSecondary,
                 fontWeight = FontWeight.Bold,
-                fontSize = (sizeDp * 0.34f).sp
+                fontSize = (sizeDp * 0.32f).sp,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
